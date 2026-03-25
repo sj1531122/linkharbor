@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from linkharbor.config import Settings
 from linkharbor.db import bootstrap_storage
+from linkharbor.intake.routes import router as intake_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,6 +21,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    app.include_router(intake_router)
 
     return app
 

@@ -1,0 +1,8 @@
+<xml>
+  <ToUserName><![CDATA[gh_linkharbor]]></ToUserName>
+  <FromUserName><![CDATA[sender-123]]></FromUserName>
+  <CreateTime>1711111111</CreateTime>
+  <MsgType><![CDATA[text]]></MsgType>
+  <Content><![CDATA[save these https://example.com/post?id=1 and https://example.com/post?id=2]]></Content>
+  <MsgId>1234567890123456</MsgId>
+</xml>
