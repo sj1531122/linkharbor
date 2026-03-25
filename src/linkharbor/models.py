@@ -61,6 +61,6 @@ class MessageLink(TimestampMixin, Base):
     __tablename__ = "message_links"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    receipt_id: Mapped[int] = mapped_column(ForeignKey("message_receipts.id"), nullable=False)
+    receipt_id: Mapped[int | None] = mapped_column(ForeignKey("message_receipts.id"), nullable=True)
     entry_id: Mapped[int | None] = mapped_column(ForeignKey("entries.id"), nullable=True)
     url: Mapped[str] = mapped_column(Text, nullable=False)

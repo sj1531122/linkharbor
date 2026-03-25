@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from linkharbor.config import Settings
 from linkharbor.db import bootstrap_storage, get_engine
+from linkharbor.intake.service import IntakeService
 from linkharbor.main import create_app
 
 
@@ -32,3 +33,8 @@ def session(settings: Settings) -> Generator[Session, None, None]:
 def test_client(settings: Settings) -> Generator[TestClient, None, None]:
     with TestClient(create_app(settings)) as client:
         yield client
+
+
+@pytest.fixture
+def intake_service(session: Session, settings: Settings) -> IntakeService:
+    return IntakeService(session, settings.allowed_sender_ids)

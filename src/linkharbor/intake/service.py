@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from linkharbor.archive.normalize import normalize_url
 from linkharbor.models import Capture, Entry, MessageLink, MessageReceipt
 from linkharbor.intake.parser import ParsedMessage, extract_urls
 
@@ -22,27 +23,47 @@ class IntakeService:
         self.session.add(receipt)
         self.session.flush()
 
-        for url in extract_urls(parsed.content):
-            entry = Entry(
-                original_url=url,
-                normalized_url=url,
-                status="pending",
-            )
-            self.session.add(entry)
-            self.session.flush()
-
-            self.session.add(
-                MessageLink(
-                    receipt_id=receipt.id,
-                    entry_id=entry.id,
-                    url=url,
-                )
-            )
-            self.session.add(
-                Capture(
-                    entry_id=entry.id,
-                    status="pending",
-                )
-            )
+        for link in self.ingest_urls(extract_urls(parsed.content), receipt.id):
+            self.session.add(link)
 
         self.session.commit()
+
+    def ingest_urls(self, urls: list[str], receipt_id: int | None = None) -> list[MessageLink]:
+        links: list[MessageLink] = []
+
+        for url in urls:
+            normalized = normalize_url(url)
+            entry = self.session.query(Entry).filter_by(normalized_url=normalized).one_or_none()
+
+            if entry is None:
+                entry = Entry(
+                    original_url=url,
+                    normalized_url=normalized,
+                    status="pending",
+                )
+                self.session.add(entry)
+                self.session.flush()
+
+            link = MessageLink(
+                receipt_id=receipt_id,
+                entry_id=entry.id,
+                url=url,
+            )
+            links.append(link)
+
+            has_capture = (
+                self.session.query(Capture)
+                .filter(Capture.entry_id == entry.id)
+                .filter(Capture.status.in_(["pending", "running", "success", "partial_success"]))
+                .first()
+            )
+            if has_capture is None:
+                self.session.add(
+                    Capture(
+                        entry_id=entry.id,
+                        status="pending",
+                    )
+                )
+
+        self.session.flush()
+        return links
