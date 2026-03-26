@@ -1,0 +1,10 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+<ul>
+  {% for entry in entries %}
+  <li><a href="/entries/{{ entry.id }}">{{ entry.original_url }}</a> <span>{{ entry.status }}</span></li>
+  {% endfor %}
+</ul>
+{% endblock %}
