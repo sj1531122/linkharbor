@@ -23,6 +23,8 @@ Start the polling worker in a second terminal:
 PYTHONPATH=src ~/.local/bin/uv run python -m linkharbor.worker
 ```
 
+The worker processes capture jobs first, then uses idle time to replicate media and repair missing local assets from remote replicas.
+
 ## Docker Deploy
 
 This repository also supports a local Docker Compose deployment with Cloudflare Tunnel.
@@ -48,6 +50,15 @@ Start from `.env.example` and ensure these values exist:
 LINKHARBOR_WECHAT_TOKEN=replace-me
 LINKHARBOR_ALLOWED_SENDER_IDS=["sender-123"]
 LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS={"cookie":"foo=bar; baz=qux","user_agent":"Mozilla/5.0"}
+LINKHARBOR_MEDIA_S3_ENABLED=false
+LINKHARBOR_MEDIA_S3_ENDPOINT=
+LINKHARBOR_MEDIA_S3_BUCKET=
+LINKHARBOR_MEDIA_S3_ACCESS_KEY_ID=
+LINKHARBOR_MEDIA_S3_SECRET_ACCESS_KEY=
+LINKHARBOR_MEDIA_S3_PUBLIC_BASE_URL=
+LINKHARBOR_MEDIA_TELEGRAM_ENABLED=false
+LINKHARBOR_MEDIA_TELEGRAM_BOT_TOKEN=
+LINKHARBOR_MEDIA_TELEGRAM_CHAT_ID=
 LINKHARBOR_SQLITE_PATH=/data/linkharbor.db
 LINKHARBOR_ARCHIVE_ROOT=/data/archive
 LINKHARBOR_DATA_DIR=/data
@@ -117,6 +128,55 @@ Current callback support:
 - safe mode: supported for inbound delivery
 - encrypted passive replies: not implemented
 
+## Media storage
+
+Archived images are served through a LinkHarbor-owned stable route:
+
+- `/media/<entry-id>/<asset-name>` is the preferred media URL
+- `/archive/<entry-id>/assets/...` remains compatible and now reuses the same media resolution logic
+
+Read behavior:
+
+- serve the local archived file when it exists
+- redirect to the configured S3-compatible public URL when the local file is missing but a remote S3 replica is ready
+- use Telegram only as a recovery source to rebuild a durable local copy, never as a frontend image URL
+
+### S3-compatible storage
+
+Use these settings for Cloudflare R2 or another S3-compatible backend:
+
+```bash
+LINKHARBOR_MEDIA_S3_ENABLED=true
+LINKHARBOR_MEDIA_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+LINKHARBOR_MEDIA_S3_BUCKET=archive-assets
+LINKHARBOR_MEDIA_S3_ACCESS_KEY_ID=replace-me
+LINKHARBOR_MEDIA_S3_SECRET_ACCESS_KEY=replace-me
+LINKHARBOR_MEDIA_S3_PUBLIC_BASE_URL=https://cdn.example.com
+```
+
+Notes:
+
+- `LINKHARBOR_MEDIA_S3_PUBLIC_BASE_URL` should point at your own public asset hostname or bucket domain
+- when `LINKHARBOR_MEDIA_S3_PUBLIC_BASE_URL` is set, LinkHarbor redirects missing local media to that controlled URL
+- if you omit the public base URL, LinkHarbor can still generate a signed read URL from the S3 backend
+
+### Telegram backup
+
+Telegram is optional and should be treated as a secondary backup, not the main serving layer.
+
+```bash
+LINKHARBOR_MEDIA_TELEGRAM_ENABLED=true
+LINKHARBOR_MEDIA_TELEGRAM_BOT_TOKEN=replace-me
+LINKHARBOR_MEDIA_TELEGRAM_CHAT_ID=-1001234567890
+```
+
+Notes:
+
+- use a bot that can post into your archive channel
+- `LINKHARBOR_MEDIA_TELEGRAM_CHAT_ID` is usually the channel or supergroup id in `-100...` format
+- LinkHarbor stores Telegram `message_id`, `file_id`, and `file_unique_id` for recovery
+- the frontend never exposes raw Telegram file URLs
+
 ## Archive outputs
 
 Captured content is stored under `data/archive/<year>/<month>/<entry-id>/` and currently includes:
@@ -127,3 +187,5 @@ Captured content is stored under `data/archive/<year>/<month>/<entry-id>/` and c
 - `readable.html`
 - `content.md`
 - `assets/`
+
+The corresponding database records also track logical assets plus per-backend replicas so media can be replicated or repaired independently of the archive directory layout.
