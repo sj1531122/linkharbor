@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -302,7 +302,10 @@ def archive_asset(request: Request, entry_id: int, asset_path: str) -> FileRespo
         with Session(get_engine(settings)) as session:
             resolved_asset = MediaService(settings).resolve_asset(session, entry_id, Path(asset_path).name)
         if resolved_asset is not None:
-            return FileResponse(resolved_asset.file_path)
+            if resolved_asset.file_path is not None:
+                return FileResponse(resolved_asset.file_path)
+            if resolved_asset.redirect_url is not None:
+                return RedirectResponse(url=resolved_asset.redirect_url)
 
     archive_dir = _find_archive_dir(settings.archive_root, entry_id)
     if archive_dir is None:
@@ -319,13 +322,17 @@ def archive_asset(request: Request, entry_id: int, asset_path: str) -> FileRespo
 
 
 @router.get("/media/{entry_id}/{asset_name}")
-def media_asset(request: Request, entry_id: int, asset_name: str) -> FileResponse:
+def media_asset(request: Request, entry_id: int, asset_name: str) -> Response:
     settings = request.app.state.settings
     with Session(get_engine(settings)) as session:
         resolved_asset = MediaService(settings).resolve_asset(session, entry_id, asset_name)
     if resolved_asset is None:
         raise HTTPException(status_code=404, detail="asset not found")
-    return FileResponse(resolved_asset.file_path)
+    if resolved_asset.file_path is not None:
+        return FileResponse(resolved_asset.file_path)
+    if resolved_asset.redirect_url is not None:
+        return RedirectResponse(url=resolved_asset.redirect_url)
+    raise HTTPException(status_code=404, detail="asset not found")
 
 
 @router.post("/entries/{entry_id}/retry")
