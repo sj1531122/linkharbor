@@ -40,3 +40,21 @@ def test_settings_ignore_non_app_env_keys(tmp_path: Path):
     settings = Settings(_env_file=env_file)
 
     assert settings.wechat_token == "token-from-env"
+
+
+def test_settings_parse_wechat_article_credentials(tmp_path: Path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "LINKHARBOR_WECHAT_TOKEN=token-from-env",
+                'LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS={"cookie":"foo=bar; baz=qux"}',
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    settings = Settings(_env_file=env_file)
+
+    assert settings.wechat_article_credentials is not None
+    assert settings.wechat_article_credentials.cookie == "foo=bar; baz=qux"
