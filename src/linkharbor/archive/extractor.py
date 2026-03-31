@@ -1,5 +1,7 @@
+import hashlib
 import json
 import logging
+import mimetypes
 import re
 from dataclasses import dataclass
 from html import escape
@@ -82,6 +84,10 @@ MAX_STRUCTURED_SCRIPT_VALUES = 16
 class AssetRecord:
     source_url: str
     local_path: str
+    asset_name: str
+    sha256: str | None = None
+    mime_type: str | None = None
+    size_bytes: int | None = None
 
 
 @dataclass(slots=True)
@@ -567,7 +573,7 @@ def localize_images(
     assets: list[AssetRecord] = []
 
     for image in soup.find_all("img"):
-        src = image.get("src")
+        src = image.get("src") or image.get("data-src")
         if not src:
             continue
         asset_url = urljoin(base_url, src)
@@ -578,12 +584,24 @@ def localize_images(
         try:
             response = httpx.get(asset_url, follow_redirects=True, timeout=10.0)
             response.raise_for_status()
-            target_path.write_bytes(response.content)
+            content = response.content
+            target_path.write_bytes(content)
         except (httpx.HTTPError, OSError):
             logger.warning("failed to localize image asset_url=%s", asset_url)
             continue
         image["src"] = f"assets/{filename}"
-        assets.append(AssetRecord(source_url=asset_url, local_path=f"assets/{filename}"))
+        if "data-src" in image.attrs:
+            del image.attrs["data-src"]
+        assets.append(
+            AssetRecord(
+                source_url=asset_url,
+                local_path=f"assets/{filename}",
+                asset_name=filename,
+                sha256=hashlib.sha256(content).hexdigest(),
+                mime_type=response.headers.get("content-type") or mimetypes.guess_type(filename)[0],
+                size_bytes=len(content),
+            )
+        )
 
     return str(soup), assets
 

@@ -8,7 +8,7 @@ from linkharbor.archive.extractor import extract_archive
 from linkharbor.archive.fetcher import fetch_and_snapshot
 from linkharbor.archive.storage import ensure_archive_dir, write_json
 from linkharbor.config import Settings
-from linkharbor.models import Asset, Capture, Entry
+from linkharbor.models import Asset, AssetReplica, Capture, Entry
 
 
 def _mark_capture_degraded(
@@ -81,12 +81,32 @@ def run_next_capture(session: Session, archive_root: Path, settings: Settings) -
                 original_url=entry.original_url,
             )
 
+            existing_asset_ids = [
+                asset_id for (asset_id,) in session.query(Asset.id).filter(Asset.entry_id == entry.id).all()
+            ]
+            if existing_asset_ids:
+                session.query(AssetReplica).filter(
+                    AssetReplica.asset_id.in_(existing_asset_ids)
+                ).delete(synchronize_session=False)
             session.query(Asset).filter(Asset.entry_id == entry.id).delete()
             for asset in extraction.assets:
+                asset_record = Asset(
+                    entry_id=entry.id,
+                    source_url=asset.source_url,
+                    local_path=asset.local_path,
+                    asset_name=asset.asset_name,
+                    sha256=asset.sha256,
+                    mime_type=asset.mime_type,
+                    size_bytes=asset.size_bytes,
+                )
+                session.add(asset_record)
+                session.flush()
                 session.add(
-                    Asset(
-                        entry_id=entry.id,
-                        source_url=asset.source_url,
+                    AssetReplica(
+                        asset_id=asset_record.id,
+                        backend="local",
+                        status="ready",
+                        storage_key=asset.local_path,
                         local_path=asset.local_path,
                     )
                 )
@@ -99,6 +119,17 @@ def run_next_capture(session: Session, archive_root: Path, settings: Settings) -
                     "readable_path": extraction.readable_path.name,
                     "markdown_path": extraction.markdown_path.name,
                     "localized_assets": [asset.local_path for asset in extraction.assets],
+                    "media": [
+                        {
+                            "asset_name": asset.asset_name,
+                            "local_path": asset.local_path,
+                            "sha256": asset.sha256,
+                            "mime_type": asset.mime_type,
+                            "size_bytes": asset.size_bytes,
+                            "replicas": {"local": asset.local_path},
+                        }
+                        for asset in extraction.assets
+                    ],
                 }
             )
             if extraction.title:
