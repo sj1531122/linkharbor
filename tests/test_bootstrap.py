@@ -1,0 +1,42 @@
+from pathlib import Path
+
+from sqlalchemy import inspect
+
+from linkharbor.config import Settings
+from linkharbor.db import bootstrap_storage, get_engine
+
+
+def test_bootstrap_storage_creates_db_archive_and_tables(tmp_path: Path):
+    settings = Settings(
+        data_dir=tmp_path,
+        sqlite_path=tmp_path / "linkharbor.db",
+        archive_root=tmp_path / "archive",
+    )
+
+    bootstrap_storage(settings)
+
+    assert settings.sqlite_path.exists()
+    assert settings.archive_root.is_dir()
+
+    engine = get_engine(settings)
+    table_names = set(inspect(engine).get_table_names())
+    assert {"message_receipts", "entries", "captures", "assets", "message_links"} <= table_names
+
+
+def test_settings_ignore_non_app_env_keys(tmp_path: Path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "LINKHARBOR_WECHAT_TOKEN=token-from-env",
+                "LINKHARBOR_ALLOWED_SENDER_IDS=[\"sender-123\"]",
+                "LINKHARBOR_ENV=development",
+                "TUNNEL_TOKEN=unused",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    settings = Settings(_env_file=env_file)
+
+    assert settings.wechat_token == "token-from-env"

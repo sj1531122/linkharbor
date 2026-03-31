@@ -1,0 +1,68 @@
+services:
+  app:
+    build:
+      context: .
+    command:
+      [
+        "uv",
+        "run",
+        "uvicorn",
+        "--app-dir",
+        "src",
+        "linkharbor.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+      ]
+    env_file:
+      - .env
+    environment:
+      LINKHARBOR_SQLITE_PATH: /data/linkharbor.db
+      LINKHARBOR_ARCHIVE_ROOT: /data/archive
+      LINKHARBOR_DATA_DIR: /data
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+    command:
+      [
+        "/bin/bash",
+        "-lc",
+        "export PYTHONPATH=src && uv run python -m linkharbor.worker",
+      ]
+    env_file:
+      - .env
+    environment:
+      LINKHARBOR_SQLITE_PATH: /data/linkharbor.db
+      LINKHARBOR_ARCHIVE_ROOT: /data/archive
+      LINKHARBOR_DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles:
+      - tunnel
+    command:
+      [
+        "tunnel",
+        "--config",
+        "/etc/cloudflared/config.yml",
+        "run",
+        "--token",
+        "${TUNNEL_TOKEN}",
+      ]
+    volumes:
+      - ./deploy/cloudflared/config.yml:/etc/cloudflared/config.yml:ro
+    depends_on:
+      - app
+    restart: unless-stopped

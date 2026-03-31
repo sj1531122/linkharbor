@@ -1,0 +1,88 @@
+import json
+from datetime import datetime, UTC
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from linkharbor.archive.extractor import extract_archive
+from linkharbor.archive.fetcher import fetch_and_snapshot
+from linkharbor.archive.storage import ensure_archive_dir, write_json
+from linkharbor.models import Asset, Capture, Entry
+
+
+def run_next_capture(session: Session, archive_root: Path) -> Capture | None:
+    capture = (
+        session.query(Capture)
+        .filter(Capture.status == "pending")
+        .order_by(Capture.id.asc())
+        .first()
+    )
+    if capture is None:
+        return None
+
+    entry = session.get(Entry, capture.entry_id)
+    if entry is None:
+        capture.status = "failed"
+        capture.error = "entry not found"
+        session.commit()
+        return capture
+
+    capture.status = "running"
+    capture.attempt_count += 1
+    capture.started_at = datetime.now(UTC)
+    session.flush()
+
+    archive_dir = ensure_archive_dir(
+        archive_root / capture.started_at.strftime("%Y") / capture.started_at.strftime("%m") / str(entry.id)
+    )
+
+    try:
+        result = fetch_and_snapshot(entry.original_url, archive_dir)
+    except Exception as exc:  # pragma: no cover - defensive path
+        capture.status = "failed"
+        capture.error = str(exc)
+        entry.status = "failed"
+        session.commit()
+        return capture
+
+    if result.content_path.exists() and result.content_path.suffix == ".html":
+        html = result.content_path.read_text(encoding="utf-8")
+        extraction = extract_archive(
+            html=html,
+            base_url=entry.original_url,
+            archive_dir=archive_dir,
+            capture_status=result.status,
+            capture_time=capture.started_at.isoformat() if capture.started_at else None,
+            snapshot_path=result.content_path.name,
+            original_url=entry.original_url,
+        )
+
+        session.query(Asset).filter(Asset.entry_id == entry.id).delete()
+        for asset in extraction.assets:
+            session.add(
+                Asset(
+                    entry_id=entry.id,
+                    source_url=asset.source_url,
+                    local_path=asset.local_path,
+                )
+            )
+
+        metadata = json.loads(result.meta_path.read_text(encoding="utf-8"))
+        metadata.update(
+            {
+                "original_url": entry.original_url,
+                "capture_time": capture.started_at.isoformat() if capture.started_at else None,
+                "readable_path": extraction.readable_path.name,
+                "markdown_path": extraction.markdown_path.name,
+                "localized_assets": [asset.local_path for asset in extraction.assets],
+            }
+        )
+        if extraction.title:
+            metadata["title"] = extraction.title
+        write_json(result.meta_path, metadata)
+
+    capture.status = result.status
+    capture.error = None
+    entry.status = result.status
+    session.commit()
+    return capture
