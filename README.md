@@ -47,6 +47,7 @@ Start from `.env.example` and ensure these values exist:
 ```bash
 LINKHARBOR_WECHAT_TOKEN=replace-me
 LINKHARBOR_ALLOWED_SENDER_IDS=["sender-123"]
+LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS={"cookie":"foo=bar; baz=qux","user_agent":"Mozilla/5.0"}
 LINKHARBOR_SQLITE_PATH=/data/linkharbor.db
 LINKHARBOR_ARCHIVE_ROOT=/data/archive
 LINKHARBOR_DATA_DIR=/data
@@ -87,11 +88,21 @@ Set these environment variables in `.env`:
 LINKHARBOR_WECHAT_TOKEN=replace-me
 LINKHARBOR_WECHAT_APP_ID=
 LINKHARBOR_WECHAT_ENCODING_AES_KEY=
+LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS=
 LINKHARBOR_ALLOWED_SENDER_IDS=["sender-123"]
 LINKHARBOR_WORKER_POLL_INTERVAL_SECONDS=5
 ```
 
 `LINKHARBOR_WECHAT_APP_ID` and `LINKHARBOR_WECHAT_ENCODING_AES_KEY` are optional for plaintext mode. Set them only when the WeChat callback is configured for compatibility mode or safe mode.
+
+`LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS` is optional. Use it only if `mp.weixin.qq.com` article pages are being archived as verification pages instead of real article content.
+
+Credential behavior:
+
+- LinkHarbor only uses these credentials when anonymous fetch of a WeChat article returns a block or verification page
+- The first phase is manual: LinkHarbor does not capture these credentials for you
+- Keep the cookie local and treat it as a secret
+- If credentials are missing or expired, the capture is kept as `partial_success` with WeChat-specific metadata explaining the reason
 
 Configure the WeChat service account callback URL to point at:
 

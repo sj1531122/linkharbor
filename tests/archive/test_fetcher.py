@@ -208,3 +208,56 @@ def test_worker_processes_pending_capture(session, settings, monkeypatch):
     session.refresh(capture)
     assert processed is not None
     assert capture.status == "success"
+
+
+def test_worker_preserves_wechat_fetch_metadata(session, settings, monkeypatch):
+    from linkharbor.archive.fetcher import SnapshotResult
+    from linkharbor.archive.worker import run_next_capture
+
+    entry = Entry(
+        original_url="https://mp.weixin.qq.com/s?__biz=123",
+        normalized_url="https://mp.weixin.qq.com/s?__biz=123",
+        status="pending",
+    )
+    session.add(entry)
+    session.flush()
+
+    capture = Capture(entry_id=entry.id, status="pending")
+    session.add(capture)
+    session.commit()
+
+    def fake_fetch(url, archive_dir, settings):
+        page_path = archive_dir / "page.html"
+        page_path.parent.mkdir(parents=True, exist_ok=True)
+        page_path.write_text(
+            "<html><body><h1>Recovered</h1><div id='js_content'>Recovered body</div></body></html>",
+            encoding="utf-8",
+        )
+        meta_path = archive_dir / "meta.json"
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "source_url": url,
+                    "status": "success",
+                    "snapshot_path": "page.html",
+                    "wechat_blocked": True,
+                    "wechat_credentials_used": True,
+                    "wechat_fetch_reason": "credential_retry_succeeded",
+                }
+            ),
+            encoding="utf-8",
+        )
+        return SnapshotResult(status="success", content_path=page_path, meta_path=meta_path)
+
+    monkeypatch.setattr("linkharbor.archive.worker.fetch_and_snapshot", fake_fetch)
+
+    processed = run_next_capture(session, settings.archive_root, settings)
+
+    archive_dir = next(settings.archive_root.glob("*/*/*"))
+    metadata = json.loads((archive_dir / "meta.json").read_text(encoding="utf-8"))
+
+    assert processed is not None
+    assert metadata["wechat_blocked"] is True
+    assert metadata["wechat_credentials_used"] is True
+    assert metadata["wechat_fetch_reason"] == "credential_retry_succeeded"
+    assert metadata["readable_path"] == "readable.html"
