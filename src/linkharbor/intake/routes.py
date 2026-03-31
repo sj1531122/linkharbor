@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 
@@ -26,8 +26,16 @@ def verify_wechat_callback(
 
 
 @router.post("/wechat/callback", response_class=PlainTextResponse)
-async def receive_wechat_callback(request: Request) -> str:
+async def receive_wechat_callback(
+    request: Request,
+    signature: str,
+    timestamp: str,
+    nonce: str,
+) -> str:
     settings = request.app.state.settings
+    if not verify_signature(settings.wechat_token, timestamp, nonce, signature):
+        raise HTTPException(status_code=403, detail="invalid signature")
+
     body = (await request.body()).decode("utf-8")
     parsed = parse_message(body)
 

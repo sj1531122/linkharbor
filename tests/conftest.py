@@ -1,3 +1,4 @@
+import json
 from collections.abc import Generator
 
 import pytest
@@ -55,7 +56,18 @@ def seeded_entry(session: Session, settings: Settings) -> Entry:
     archive_dir.mkdir(parents=True, exist_ok=True)
     (archive_dir / "readable.html").write_text("<h1>Seeded</h1>", encoding="utf-8")
     (archive_dir / "content.md").write_text("# Seeded", encoding="utf-8")
-    (archive_dir / "meta.json").write_text("{}", encoding="utf-8")
+    (archive_dir / "page.html").write_text("<article>Seeded snapshot</article>", encoding="utf-8")
+    (archive_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "title": "Seeded article",
+                "snapshot_path": "page.html",
+                "readable_path": "readable.html",
+                "markdown_path": "content.md",
+            }
+        ),
+        encoding="utf-8",
+    )
     return entry
 
 

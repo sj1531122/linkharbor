@@ -1,8 +1,13 @@
+import logging
+
 from sqlalchemy.orm import Session
 
 from linkharbor.archive.normalize import normalize_url
 from linkharbor.models import Capture, Entry, MessageLink, MessageReceipt
 from linkharbor.intake.parser import ParsedMessage, extract_urls
+
+
+logger = logging.getLogger(__name__)
 
 
 class IntakeService:
@@ -12,6 +17,13 @@ class IntakeService:
 
     def ingest(self, raw_xml: str, parsed: ParsedMessage) -> None:
         if parsed.sender_id not in self.allowed_sender_ids:
+            logger.warning(
+                "ignored message from unknown sender_id=%s message_type=%s",
+                parsed.sender_id,
+                parsed.message_type,
+            )
+            return
+        if parsed.message_type != "text":
             return
 
         receipt = MessageReceipt(

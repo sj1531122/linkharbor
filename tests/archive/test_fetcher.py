@@ -1,3 +1,5 @@
+import json
+
 import httpx
 
 from linkharbor.models import Capture, Entry
@@ -15,6 +17,11 @@ def test_fetcher_saves_raw_html_snapshot(tmp_path, respx_mock):
 
     assert result.status == "success"
     assert (tmp_path / "page.html").exists()
+    metadata = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+    assert metadata["source_url"] == "https://example.com/article"
+    assert metadata["status"] == "success"
+    assert metadata["snapshot_path"] == "page.html"
+    assert metadata["title"] == "A"
 
 
 def test_fetcher_marks_partial_success_when_http_fails_but_render_succeeds(
@@ -37,6 +44,9 @@ def test_fetcher_marks_partial_success_when_http_fails_but_render_succeeds(
 
     assert result.status == "partial_success"
     assert (tmp_path / "rendered.html").exists()
+    metadata = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+    assert metadata["status"] == "partial_success"
+    assert metadata["snapshot_path"] == "rendered.html"
 
 
 def test_worker_processes_pending_capture(session, settings, monkeypatch):

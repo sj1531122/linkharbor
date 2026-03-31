@@ -2,6 +2,17 @@
 
 {% block content %}
 <h1>{{ title }}</h1>
+<form method="get" class="panel">
+  <label>
+    Search
+    <input type="search" name="q" value="{{ q or '' }}">
+  </label>
+  <label>
+    Source
+    <input type="search" name="source" value="{{ source or '' }}">
+  </label>
+  <button type="submit">Filter</button>
+</form>
 <ul>
   {% for entry in entries %}
   <li><a href="/entries/{{ entry.id }}">{{ entry.original_url }}</a> <span>{{ entry.status }}</span></li>

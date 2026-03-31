@@ -1,3 +1,27 @@
+import json
+
+from linkharbor.models import Entry
+
+
+def _write_archive(settings, entry_id: int, *, title: str, snapshot_html: str = "<article>Snapshot</article>"):
+    archive_dir = settings.archive_root / "2026" / "03" / str(entry_id)
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    (archive_dir / "readable.html").write_text(f"<h1>{title}</h1>", encoding="utf-8")
+    (archive_dir / "content.md").write_text(f"# {title}", encoding="utf-8")
+    (archive_dir / "page.html").write_text(snapshot_html, encoding="utf-8")
+    (archive_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "title": title,
+                "snapshot_path": "page.html",
+                "readable_path": "readable.html",
+                "markdown_path": "content.md",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def test_archive_index_lists_entries(test_client, seeded_entry):
     response = test_client.get("/")
 
@@ -26,4 +50,39 @@ def test_entry_detail_shows_entry_content(test_client, seeded_entry):
 
     assert response.status_code == 200
     assert "Readable" in response.text
+    assert "Seeded snapshot" in response.text
     assert "Markdown" in response.text
+
+
+def test_archive_index_filters_by_query(test_client, session, settings, seeded_entry):
+    entry = Entry(
+        original_url="https://another.example/story",
+        normalized_url="https://another.example/story",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(settings, entry.id, title="Second story")
+
+    response = test_client.get("/", params={"q": "Second"})
+
+    assert response.status_code == 200
+    assert entry.original_url in response.text
+    assert seeded_entry.original_url not in response.text
+
+
+def test_archive_index_filters_by_source(test_client, session, settings, seeded_entry):
+    entry = Entry(
+        original_url="https://another.example/story",
+        normalized_url="https://another.example/story",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(settings, entry.id, title="Second story")
+
+    response = test_client.get("/", params={"source": "another.example"})
+
+    assert response.status_code == 200
+    assert entry.original_url in response.text
+    assert seeded_entry.original_url not in response.text
