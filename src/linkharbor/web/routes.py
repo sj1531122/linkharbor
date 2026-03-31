@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from bs4 import BeautifulSoup
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -33,6 +34,28 @@ def _load_entry_metadata(archive_root: Path, entry_id: int) -> dict:
     return json.loads(metadata_path.read_text(encoding="utf-8"))
 
 
+def _sanitize_display_html(html: str) -> str:
+    if not html:
+        return ""
+
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup.find_all(["script", "iframe", "object", "embed", "link", "meta", "base"]):
+        tag.decompose()
+
+    container = soup.body or soup
+    for element in container.find_all(True):
+        for attr_name, attr_value in list(element.attrs.items()):
+            if attr_name.lower().startswith("on"):
+                del element.attrs[attr_name]
+                continue
+            if attr_name.lower() in {"href", "src"}:
+                attr_text = " ".join(attr_value) if isinstance(attr_value, list) else str(attr_value)
+                if attr_text.lstrip().lower().startswith("javascript:"):
+                    del element.attrs[attr_name]
+
+    return container.decode_contents()
+
+
 def _entry_matches(entry: Entry, metadata: dict, query: str, source: str) -> bool:
     if query:
         haystack = " ".join(
@@ -54,6 +77,23 @@ def _entry_matches(entry: Entry, metadata: dict, query: str, source: str) -> boo
             return False
 
     return True
+
+
+def _latest_failed_captures(session: Session, entry_ids: list[int]) -> dict[int, Capture]:
+    if not entry_ids:
+        return {}
+
+    captures = (
+        session.query(Capture)
+        .filter(Capture.entry_id.in_(entry_ids))
+        .filter(Capture.status == "failed")
+        .order_by(Capture.id.desc())
+        .all()
+    )
+    latest_by_entry: dict[int, Capture] = {}
+    for capture in captures:
+        latest_by_entry.setdefault(capture.entry_id, capture)
+    return latest_by_entry
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -78,6 +118,7 @@ def archive_index(request: Request) -> HTMLResponse:
             "title": "Archive",
             "q": query,
             "source": source,
+            "failed_details": {},
         },
     )
 
@@ -89,6 +130,7 @@ def failed_entries(request: Request) -> HTMLResponse:
     source = request.query_params.get("source", "").strip()
     with Session(get_engine(settings)) as session:
         entries = session.query(Entry).filter(Entry.status == "failed").order_by(Entry.id.desc()).all()
+        failed_details = _latest_failed_captures(session, [entry.id for entry in entries])
 
     filtered_entries: list[Entry] = []
     for entry in entries:
@@ -104,6 +146,7 @@ def failed_entries(request: Request) -> HTMLResponse:
             "title": "Failed",
             "q": query,
             "source": source,
+            "failed_details": failed_details,
         },
     )
 
@@ -116,7 +159,7 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
 
     archive_dir = _find_archive_dir(settings.archive_root, entry_id)
     readable_html = ""
-    snapshot_html = ""
+    snapshot_srcdoc = ""
     markdown_text = ""
     metadata_text = ""
     if archive_dir:
@@ -125,7 +168,7 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
         metadata_path = archive_dir / "meta.json"
         metadata: dict = {}
         if readable_path.exists():
-            readable_html = readable_path.read_text(encoding="utf-8")
+            readable_html = _sanitize_display_html(readable_path.read_text(encoding="utf-8"))
         if markdown_path.exists():
             markdown_text = markdown_path.read_text(encoding="utf-8")
         if metadata_path.exists():
@@ -133,7 +176,7 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
             metadata = json.loads(metadata_text)
             snapshot_path = metadata.get("snapshot_path")
             if snapshot_path and (archive_dir / snapshot_path).exists():
-                snapshot_html = (archive_dir / snapshot_path).read_text(encoding="utf-8")
+                snapshot_srcdoc = (archive_dir / snapshot_path).read_text(encoding="utf-8")
 
     return templates.TemplateResponse(
         request,
@@ -141,7 +184,7 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
         {
             "entry": entry,
             "readable_html": readable_html,
-            "snapshot_html": snapshot_html,
+            "snapshot_srcdoc": snapshot_srcdoc,
             "markdown_text": markdown_text,
             "metadata_text": metadata_text,
         },
@@ -152,13 +195,15 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
 def retry_entry(request: Request, entry_id: int) -> RedirectResponse:
     settings = request.app.state.settings
     with Session(get_engine(settings)) as session:
+        entry = session.get(Entry, entry_id)
         existing = (
             session.query(Capture)
             .filter(Capture.entry_id == entry_id)
             .filter(Capture.status.in_(["pending", "running"]))
             .first()
         )
-        if existing is None:
+        if entry is not None and existing is None:
+            entry.status = "pending"
             session.add(Capture(entry_id=entry_id, status="pending"))
             session.commit()
     return RedirectResponse(url="/failed", status_code=303)

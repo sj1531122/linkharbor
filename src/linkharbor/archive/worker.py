@@ -10,6 +10,28 @@ from linkharbor.archive.storage import ensure_archive_dir, write_json
 from linkharbor.models import Asset, Capture, Entry
 
 
+def _mark_capture_degraded(
+    session: Session,
+    *,
+    capture: Capture,
+    entry: Entry,
+    result_status: str,
+    error: Exception,
+    meta_path: Path,
+) -> Capture:
+    capture.status = "partial_success" if result_status == "success" else result_status
+    capture.error = str(error)
+    entry.status = capture.status
+
+    if meta_path.exists():
+        metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+        metadata["extraction_error"] = str(error)
+        write_json(meta_path, metadata)
+
+    session.commit()
+    return capture
+
+
 def run_next_capture(session: Session, archive_root: Path) -> Capture | None:
     capture = (
         session.query(Capture)
@@ -47,39 +69,49 @@ def run_next_capture(session: Session, archive_root: Path) -> Capture | None:
 
     if result.content_path.exists() and result.content_path.suffix == ".html":
         html = result.content_path.read_text(encoding="utf-8")
-        extraction = extract_archive(
-            html=html,
-            base_url=entry.original_url,
-            archive_dir=archive_dir,
-            capture_status=result.status,
-            capture_time=capture.started_at.isoformat() if capture.started_at else None,
-            snapshot_path=result.content_path.name,
-            original_url=entry.original_url,
-        )
-
-        session.query(Asset).filter(Asset.entry_id == entry.id).delete()
-        for asset in extraction.assets:
-            session.add(
-                Asset(
-                    entry_id=entry.id,
-                    source_url=asset.source_url,
-                    local_path=asset.local_path,
-                )
+        try:
+            extraction = extract_archive(
+                html=html,
+                base_url=entry.original_url,
+                archive_dir=archive_dir,
+                capture_status=result.status,
+                capture_time=capture.started_at.isoformat() if capture.started_at else None,
+                snapshot_path=result.content_path.name,
+                original_url=entry.original_url,
             )
 
-        metadata = json.loads(result.meta_path.read_text(encoding="utf-8"))
-        metadata.update(
-            {
-                "original_url": entry.original_url,
-                "capture_time": capture.started_at.isoformat() if capture.started_at else None,
-                "readable_path": extraction.readable_path.name,
-                "markdown_path": extraction.markdown_path.name,
-                "localized_assets": [asset.local_path for asset in extraction.assets],
-            }
-        )
-        if extraction.title:
-            metadata["title"] = extraction.title
-        write_json(result.meta_path, metadata)
+            session.query(Asset).filter(Asset.entry_id == entry.id).delete()
+            for asset in extraction.assets:
+                session.add(
+                    Asset(
+                        entry_id=entry.id,
+                        source_url=asset.source_url,
+                        local_path=asset.local_path,
+                    )
+                )
+
+            metadata = json.loads(result.meta_path.read_text(encoding="utf-8"))
+            metadata.update(
+                {
+                    "original_url": entry.original_url,
+                    "capture_time": capture.started_at.isoformat() if capture.started_at else None,
+                    "readable_path": extraction.readable_path.name,
+                    "markdown_path": extraction.markdown_path.name,
+                    "localized_assets": [asset.local_path for asset in extraction.assets],
+                }
+            )
+            if extraction.title:
+                metadata["title"] = extraction.title
+            write_json(result.meta_path, metadata)
+        except Exception as exc:  # pragma: no cover - defensive path
+            return _mark_capture_degraded(
+                session,
+                capture=capture,
+                entry=entry,
+                result_status=result.status,
+                error=exc,
+                meta_path=result.meta_path,
+            )
 
     capture.status = result.status
     capture.error = None

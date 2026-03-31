@@ -15,7 +15,18 @@
 </form>
 <ul>
   {% for entry in entries %}
-  <li><a href="/entries/{{ entry.id }}">{{ entry.original_url }}</a> <span>{{ entry.status }}</span></li>
+  {% set failed_detail = failed_details.get(entry.id) if failed_details else None %}
+  <li>
+    <a href="/entries/{{ entry.id }}">{{ entry.original_url }}</a> <span>{{ entry.status }}</span>
+    {% if failed_detail and failed_detail.error %}
+    <p>{{ failed_detail.error }}</p>
+    {% endif %}
+    {% if failed_detail %}
+    <form method="post" action="/entries/{{ entry.id }}/retry">
+      <button type="submit">Retry</button>
+    </form>
+    {% endif %}
+  </li>
   {% endfor %}
 </ul>
 {% endblock %}

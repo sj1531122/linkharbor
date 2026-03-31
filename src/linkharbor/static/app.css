@@ -31,3 +31,10 @@ body {
 .panel {
   margin-bottom: 16px;
 }
+
+.snapshot-frame {
+  width: 100%;
+  min-height: 480px;
+  border: 1px solid #d5d1c7;
+  background: #fff;
+}

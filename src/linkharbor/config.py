@@ -14,5 +14,7 @@ class Settings(BaseSettings):
     sqlite_path: Path = Path("data/linkharbor.db")
     archive_root: Path = Path("data/archive")
     wechat_token: str = "test-token"
+    wechat_app_id: str | None = None
+    wechat_encoding_aes_key: str | None = None
     allowed_sender_ids: list[str] = ["sender-123"]
     worker_poll_interval_seconds: float = 5.0

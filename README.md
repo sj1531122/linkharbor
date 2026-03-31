@@ -85,15 +85,26 @@ Set these environment variables in `.env`:
 
 ```bash
 LINKHARBOR_WECHAT_TOKEN=replace-me
+LINKHARBOR_WECHAT_APP_ID=
+LINKHARBOR_WECHAT_ENCODING_AES_KEY=
 LINKHARBOR_ALLOWED_SENDER_IDS=["sender-123"]
 LINKHARBOR_WORKER_POLL_INTERVAL_SECONDS=5
 ```
+
+`LINKHARBOR_WECHAT_APP_ID` and `LINKHARBOR_WECHAT_ENCODING_AES_KEY` are optional for plaintext mode. Set them only when the WeChat callback is configured for compatibility mode or safe mode.
 
 Configure the WeChat service account callback URL to point at:
 
 ```text
 https://<your-public-host>/wechat/callback
 ```
+
+Current callback support:
+
+- plaintext mode: supported
+- compatibility mode: supported for inbound delivery
+- safe mode: supported for inbound delivery
+- encrypted passive replies: not implemented
 
 ## Archive outputs
 

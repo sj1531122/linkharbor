@@ -14,13 +14,22 @@ class ParsedMessage:
     created_at: int
 
 
+class MessageParseError(ValueError):
+    pass
+
+
 def parse_message(xml_text: str) -> ParsedMessage:
-    root = ET.fromstring(xml_text)
+    try:
+        root = ET.fromstring(xml_text)
+        created_at = int(root.findtext("CreateTime", default="0"))
+    except (ET.ParseError, ValueError) as exc:
+        raise MessageParseError("invalid message payload") from exc
+
     return ParsedMessage(
         sender_id=root.findtext("FromUserName", default=""),
         message_type=root.findtext("MsgType", default=""),
         content=root.findtext("Content", default=""),
-        created_at=int(root.findtext("CreateTime", default="0")),
+        created_at=created_at,
     )
 
 
