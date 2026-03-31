@@ -5,6 +5,30 @@ import httpx
 from linkharbor.models import Capture, Entry
 
 
+def test_is_wechat_article_url_matches_mp_article_links():
+    from linkharbor.archive.wechat import is_wechat_article_url
+
+    assert is_wechat_article_url("https://mp.weixin.qq.com/s?__biz=123") is True
+    assert is_wechat_article_url("https://mp.weixin.qq.com/cgi-bin/home?t=home/index") is False
+    assert is_wechat_article_url("https://example.com/post") is False
+
+
+def test_detects_wechat_block_page():
+    from linkharbor.archive.wechat import looks_like_wechat_block_page
+
+    html = "<html><body>环境异常，完成验证后即可继续访问。去验证</body></html>"
+
+    assert looks_like_wechat_block_page(html) is True
+
+
+def test_wechat_block_page_detector_does_not_flag_real_article_html():
+    from linkharbor.archive.wechat import looks_like_wechat_block_page
+
+    html = "<html><body><h1>Story</h1><div id='js_content'>Real article body text.</div></body></html>"
+
+    assert looks_like_wechat_block_page(html) is False
+
+
 def test_fetcher_saves_raw_html_snapshot(tmp_path, respx_mock):
     from linkharbor.archive.fetcher import fetch_and_snapshot
 
