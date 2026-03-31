@@ -75,3 +75,80 @@ def test_sync_pending_s3_replicas_uploads_local_assets(session, settings, monkey
     )
     assert s3_replica.status == "ready"
     assert s3_replica.storage_key == f"entries/{entry.id}/assets/cover.png"
+
+
+def test_sync_pending_telegram_replicas_uploads_local_assets(session, settings, monkeypatch):
+    settings.media_telegram_enabled = True
+    settings.media_telegram_bot_token = "token"
+    settings.media_telegram_chat_id = "-100123"
+
+    entry = Entry(
+        original_url="https://example.com/telegram-sync",
+        normalized_url="https://example.com/telegram-sync",
+        status="success",
+    )
+    session.add(entry)
+    session.flush()
+
+    archive_dir = settings.archive_root / "2026" / "03" / str(entry.id)
+    assets_dir = archive_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    local_path = assets_dir / "cover.png"
+    local_path.write_bytes(b"fake-image")
+
+    asset = Asset(
+        entry_id=entry.id,
+        source_url="https://example.com/cover.png",
+        local_path="assets/cover.png",
+        asset_name="cover.png",
+    )
+    session.add(asset)
+    session.flush()
+    session.add(
+        AssetReplica(
+            asset_id=asset.id,
+            backend="local",
+            status="ready",
+            local_path="assets/cover.png",
+        )
+    )
+    session.commit()
+
+    uploaded: dict[str, Path | str] = {}
+
+    class FakeTelegramMediaBackend:
+        def __init__(self, bot_token, chat_id):
+            self._bot_token = bot_token
+            self._chat_id = chat_id
+
+        def upload(self, *, local_path: Path, caption: str | None = None):
+            uploaded["local_path"] = local_path
+            uploaded["caption"] = caption or ""
+            from linkharbor.models import AssetReplica
+
+            return AssetReplica(
+                backend="telegram",
+                status="ready",
+                telegram_message_id="42",
+                telegram_file_id="file-id",
+                telegram_file_unique_id="unique-id",
+            )
+
+    monkeypatch.setattr("linkharbor.media.sync.TelegramMediaBackend", FakeTelegramMediaBackend)
+
+    from linkharbor.media.sync import sync_pending_telegram_replicas
+
+    synced = sync_pending_telegram_replicas(session, settings)
+
+    assert synced == 1
+    assert uploaded["local_path"] == local_path
+    assert uploaded["caption"] == f"entries/{entry.id}/assets/cover.png"
+
+    telegram_replica = (
+        session.query(AssetReplica)
+        .filter(AssetReplica.asset_id == asset.id)
+        .filter(AssetReplica.backend == "telegram")
+        .one()
+    )
+    assert telegram_replica.status == "ready"
+    assert telegram_replica.telegram_file_id == "file-id"
