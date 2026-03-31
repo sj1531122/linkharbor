@@ -20,7 +20,21 @@ def test_bootstrap_storage_creates_db_archive_and_tables(tmp_path: Path):
 
     engine = get_engine(settings)
     table_names = set(inspect(engine).get_table_names())
-    assert {"message_receipts", "entries", "captures", "assets", "message_links"} <= table_names
+    assert {"message_receipts", "entries", "captures", "assets", "asset_replicas", "message_links"} <= table_names
+
+
+def test_bootstrap_storage_creates_media_replica_table(tmp_path: Path):
+    settings = Settings(
+        data_dir=tmp_path,
+        sqlite_path=tmp_path / "linkharbor.db",
+        archive_root=tmp_path / "archive",
+    )
+
+    bootstrap_storage(settings)
+
+    engine = get_engine(settings)
+    table_names = set(inspect(engine).get_table_names())
+    assert "asset_replicas" in table_names
 
 
 def test_settings_ignore_non_app_env_keys(tmp_path: Path):
@@ -58,3 +72,23 @@ def test_settings_parse_wechat_article_credentials(tmp_path: Path):
 
     assert settings.wechat_article_credentials is not None
     assert settings.wechat_article_credentials.cookie == "foo=bar; baz=qux"
+
+
+def test_settings_parse_media_storage_config(tmp_path: Path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "LINKHARBOR_MEDIA_S3_ENABLED=true",
+                "LINKHARBOR_MEDIA_S3_BUCKET=archive-assets",
+                "LINKHARBOR_MEDIA_TELEGRAM_ENABLED=true",
+                "LINKHARBOR_MEDIA_TELEGRAM_CHAT_ID=-100123",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    settings = Settings(_env_file=env_file)
+
+    assert settings.media_s3.enabled is True
+    assert settings.media_telegram.chat_id == "-100123"
