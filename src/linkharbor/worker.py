@@ -20,7 +20,7 @@ def run_worker(
     loop_count = 0
     while max_loops is None or loop_count < max_loops:
         with Session(engine) as session:
-            capture = run_next_capture(session, settings.archive_root)
+            capture = run_next_capture(session, settings.archive_root, settings)
         if capture is None:
             time.sleep(interval)
         loop_count += 1

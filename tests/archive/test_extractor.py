@@ -249,7 +249,7 @@ def test_worker_generates_readable_outputs_after_fetch(session, settings, monkey
     session.add(capture)
     session.commit()
 
-    def fake_fetch(url, archive_dir):
+    def fake_fetch(url, archive_dir, settings):
         page_path = archive_dir / "page.html"
         page_path.parent.mkdir(parents=True, exist_ok=True)
         page_path.write_text(
@@ -262,7 +262,7 @@ def test_worker_generates_readable_outputs_after_fetch(session, settings, monkey
 
     monkeypatch.setattr("linkharbor.archive.worker.fetch_and_snapshot", fake_fetch)
 
-    run_next_capture(session, settings.archive_root)
+    run_next_capture(session, settings.archive_root, settings)
 
     archive_dir = next(settings.archive_root.glob("*/*/*"))
     assert (archive_dir / "readable.html").exists()
@@ -287,7 +287,7 @@ def test_worker_persists_assets_and_enriches_archive_metadata(
     session.add(capture)
     session.commit()
 
-    def fake_fetch(url, archive_dir):
+    def fake_fetch(url, archive_dir, settings):
         page_path = archive_dir / "page.html"
         page_path.parent.mkdir(parents=True, exist_ok=True)
         page_path.write_text(
@@ -315,7 +315,7 @@ def test_worker_persists_assets_and_enriches_archive_metadata(
     respx_mock.get("https://example.com/hero.png").respond(200, content=b"fake-image")
     monkeypatch.setattr("linkharbor.archive.worker.fetch_and_snapshot", fake_fetch)
 
-    run_next_capture(session, settings.archive_root)
+    run_next_capture(session, settings.archive_root, settings)
 
     archive_dir = next(settings.archive_root.glob("*/*/*"))
     metadata = json.loads((archive_dir / "meta.json").read_text(encoding="utf-8"))
@@ -347,7 +347,7 @@ def test_worker_marks_partial_success_when_extraction_fails_after_snapshot(
     session.add(capture)
     session.commit()
 
-    def fake_fetch(url, archive_dir):
+    def fake_fetch(url, archive_dir, settings):
         page_path = archive_dir / "page.html"
         page_path.parent.mkdir(parents=True, exist_ok=True)
         page_path.write_text(
@@ -367,7 +367,7 @@ def test_worker_marks_partial_success_when_extraction_fails_after_snapshot(
         lambda **kwargs: (_ for _ in ()).throw(RuntimeError("image download failed")),
     )
 
-    processed = run_next_capture(session, settings.archive_root)
+    processed = run_next_capture(session, settings.archive_root, settings)
 
     session.refresh(capture)
     session.refresh(entry)

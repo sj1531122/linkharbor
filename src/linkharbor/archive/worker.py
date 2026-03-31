@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from linkharbor.archive.extractor import extract_archive
 from linkharbor.archive.fetcher import fetch_and_snapshot
 from linkharbor.archive.storage import ensure_archive_dir, write_json
+from linkharbor.config import Settings
 from linkharbor.models import Asset, Capture, Entry
 
 
@@ -32,7 +33,7 @@ def _mark_capture_degraded(
     return capture
 
 
-def run_next_capture(session: Session, archive_root: Path) -> Capture | None:
+def run_next_capture(session: Session, archive_root: Path, settings: Settings) -> Capture | None:
     capture = (
         session.query(Capture)
         .filter(Capture.status == "pending")
@@ -59,7 +60,7 @@ def run_next_capture(session: Session, archive_root: Path) -> Capture | None:
     )
 
     try:
-        result = fetch_and_snapshot(entry.original_url, archive_dir)
+        result = fetch_and_snapshot(entry.original_url, archive_dir, settings)
     except Exception as exc:  # pragma: no cover - defensive path
         capture.status = "failed"
         capture.error = str(exc)
