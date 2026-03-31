@@ -3,12 +3,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from linkharbor.db import get_engine
+from linkharbor.media.service import MediaService
 from linkharbor.models import Capture, Entry
 
 
@@ -16,6 +17,9 @@ router = APIRouter()
 templates = Jinja2Templates(
     directory=str(Path(__file__).resolve().parents[1] / "templates")
 )
+SAFE_CONTENT_ATTRS = {"href", "src", "alt", "title"}
+WECHAT_PROMO_PREFIXES = ("想看更多", "请持续关注")
+WECHAT_TAIL_MARKERS = ("关于", "微信扫一扫", "关注该公众号", "继续滑动看下一个")
 
 
 def _find_archive_dir(archive_root: Path, entry_id: int) -> Path | None:
@@ -34,7 +38,63 @@ def _load_entry_metadata(archive_root: Path, entry_id: int) -> dict:
     return json.loads(metadata_path.read_text(encoding="utf-8"))
 
 
-def _sanitize_display_html(html: str) -> str:
+def _rewrite_local_asset_urls(container: BeautifulSoup, entry_id: int) -> None:
+    for element in container.find_all(True):
+        for attr_name in ("src", "href"):
+            value = element.get(attr_name)
+            if not value or not isinstance(value, str):
+                continue
+            lowered = value.lower()
+            if lowered.startswith(("http://", "https://", "/", "#", "data:", "javascript:")):
+                continue
+            element[attr_name] = f"/archive/{entry_id}/{value.lstrip('./')}"
+
+
+def _select_display_root(container: BeautifulSoup):
+    wechat_content = container.find(id="js_content")
+    if wechat_content is not None:
+        return wechat_content
+    return container
+
+
+def _node_text(element) -> str:
+    return element.get_text(" ", strip=True)
+
+
+def _is_image_only_node(element) -> bool:
+    return bool(element.find("img")) and not _node_text(element)
+
+
+def _trim_wechat_promotional_scaffolding(display_root) -> None:
+    children = [child for child in list(display_root.children) if getattr(child, "name", None)]
+    if len(children) >= 3 and _is_image_only_node(children[0]):
+        if all(_node_text(child).startswith(prefix) for child, prefix in zip(children[1:3], WECHAT_PROMO_PREFIXES)):
+            for child in children[:3]:
+                child.decompose()
+
+    for child in [child for child in list(display_root.children) if getattr(child, "name", None)]:
+        if _node_text(child).startswith(WECHAT_PROMO_PREFIXES):
+            child.decompose()
+
+    children = [child for child in list(display_root.children) if getattr(child, "name", None)]
+    tail_start = next(
+        (
+            index + 1
+            for index, child in enumerate(children)
+            if _node_text(child).startswith(("PS.", "PS："))
+        ),
+        None,
+    )
+    if tail_start is None:
+        return
+
+    for child in children[tail_start:]:
+        text = _node_text(child)
+        if _is_image_only_node(child) or text.startswith(WECHAT_TAIL_MARKERS):
+            child.decompose()
+
+
+def _sanitize_display_html(html: str, *, entry_id: int | None = None) -> str:
     if not html:
         return ""
 
@@ -43,17 +103,55 @@ def _sanitize_display_html(html: str) -> str:
         tag.decompose()
 
     container = soup.body or soup
-    for element in container.find_all(True):
-        for attr_name, attr_value in list(element.attrs.items()):
+    display_root = _select_display_root(container)
+    if getattr(display_root, "get", None) and display_root.get("id") == "js_content":
+        _trim_wechat_promotional_scaffolding(display_root)
+    for element in list(display_root.find_all(True)):
+        attrs = getattr(element, "attrs", None)
+        if not isinstance(attrs, dict):
+            continue
+
+        if element.name == "img" and not attrs.get("src"):
+            deferred_src = attrs.get("data-src")
+            if isinstance(deferred_src, str) and deferred_src.strip():
+                attrs["src"] = deferred_src.strip()
+
+        style_attr = attrs.get("style")
+        style_text = " ".join(style_attr) if isinstance(style_attr, list) else str(style_attr or "")
+        normalized_style = style_text.replace(" ", "").lower()
+        if any(
+            marker in normalized_style
+            for marker in ("display:none", "visibility:hidden", "opacity:0")
+        ):
+            element.decompose()
+            continue
+
+        for attr_name, attr_value in list(attrs.items()):
             if attr_name.lower().startswith("on"):
-                del element.attrs[attr_name]
+                del attrs[attr_name]
                 continue
-            if attr_name.lower() in {"href", "src"}:
+            lowered_attr = attr_name.lower()
+            if lowered_attr in {"href", "src"}:
                 attr_text = " ".join(attr_value) if isinstance(attr_value, list) else str(attr_value)
                 if attr_text.lstrip().lower().startswith("javascript:"):
-                    del element.attrs[attr_name]
+                    del attrs[attr_name]
+                continue
+            if lowered_attr.startswith("data-") or lowered_attr in {"class", "id", "style", "role", "tabindex"}:
+                del attrs[attr_name]
+                continue
+            if lowered_attr not in SAFE_CONTENT_ATTRS:
+                del attrs[attr_name]
 
-    return container.decode_contents()
+    for element in list(display_root.find_all(True)):
+        if element.name in {"img", "br", "hr"}:
+            continue
+        if not element.get_text(strip=True) and not element.find("img"):
+            element.decompose()
+
+    if entry_id is not None:
+        _rewrite_local_asset_urls(display_root, entry_id)
+
+    return display_root.decode_contents()
 
 
 def _entry_matches(entry: Entry, metadata: dict, query: str, source: str) -> bool:
@@ -162,18 +260,23 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
     snapshot_srcdoc = ""
     markdown_text = ""
     metadata_text = ""
+    display_title = entry.original_url if entry is not None else f"Entry {entry_id}"
     if archive_dir:
         readable_path = archive_dir / "readable.html"
         markdown_path = archive_dir / "content.md"
         metadata_path = archive_dir / "meta.json"
         metadata: dict = {}
         if readable_path.exists():
-            readable_html = _sanitize_display_html(readable_path.read_text(encoding="utf-8"))
+            readable_html = _sanitize_display_html(
+                readable_path.read_text(encoding="utf-8"),
+                entry_id=entry_id,
+            )
         if markdown_path.exists():
             markdown_text = markdown_path.read_text(encoding="utf-8")
         if metadata_path.exists():
             metadata_text = metadata_path.read_text(encoding="utf-8")
             metadata = json.loads(metadata_text)
+            display_title = metadata.get("title") or display_title
             snapshot_path = metadata.get("snapshot_path")
             if snapshot_path and (archive_dir / snapshot_path).exists():
                 snapshot_srcdoc = (archive_dir / snapshot_path).read_text(encoding="utf-8")
@@ -183,12 +286,46 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
         "entry_detail.html",
         {
             "entry": entry,
+            "display_title": display_title,
             "readable_html": readable_html,
             "snapshot_srcdoc": snapshot_srcdoc,
             "markdown_text": markdown_text,
             "metadata_text": metadata_text,
         },
     )
+
+
+@router.get("/archive/{entry_id}/{asset_path:path}")
+def archive_asset(request: Request, entry_id: int, asset_path: str) -> FileResponse:
+    settings = request.app.state.settings
+    if asset_path.startswith("assets/"):
+        with Session(get_engine(settings)) as session:
+            resolved_asset = MediaService(settings).resolve_asset(session, entry_id, Path(asset_path).name)
+        if resolved_asset is not None:
+            return FileResponse(resolved_asset.file_path)
+
+    archive_dir = _find_archive_dir(settings.archive_root, entry_id)
+    if archive_dir is None:
+        raise HTTPException(status_code=404, detail="archive not found")
+
+    root = archive_dir.resolve()
+    target = (archive_dir / asset_path).resolve()
+    if root not in target.parents and target != root:
+        raise HTTPException(status_code=404, detail="asset not found")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="asset not found")
+
+    return FileResponse(target)
+
+
+@router.get("/media/{entry_id}/{asset_name}")
+def media_asset(request: Request, entry_id: int, asset_name: str) -> FileResponse:
+    settings = request.app.state.settings
+    with Session(get_engine(settings)) as session:
+        resolved_asset = MediaService(settings).resolve_asset(session, entry_id, asset_name)
+    if resolved_asset is None:
+        raise HTTPException(status_code=404, detail="asset not found")
+    return FileResponse(resolved_asset.file_path)
 
 
 @router.post("/entries/{entry_id}/retry")
