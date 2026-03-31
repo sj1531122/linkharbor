@@ -34,3 +34,20 @@ def test_run_worker_uses_override_poll_interval(settings, monkeypatch):
     run_worker(settings, poll_interval=0.25, max_loops=1)
 
     assert sleeps == [0.25]
+
+
+def test_run_worker_syncs_pending_media_replicas(settings, monkeypatch):
+    from linkharbor.worker import run_worker
+
+    events: list[str] = []
+
+    monkeypatch.setattr("linkharbor.worker.run_next_capture", lambda *args: None)
+    monkeypatch.setattr(
+        "linkharbor.worker.sync_pending_media_replicas",
+        lambda *args: events.append("sync"),
+    )
+    monkeypatch.setattr("linkharbor.worker.time.sleep", lambda *args: None)
+
+    run_worker(settings, max_loops=1)
+
+    assert events == ["sync"]

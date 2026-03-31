@@ -1,3 +1,4 @@
+import io
 import mimetypes
 from pathlib import Path
 
@@ -61,6 +62,14 @@ class S3MediaBackend:
             Params={"Bucket": self._settings.bucket, "Key": storage_key},
             ExpiresIn=expires_in,
         )
+
+    def download(self, *, storage_key: str) -> bytes:
+        if not self._settings.bucket:
+            raise ValueError("media_s3 bucket is required")
+
+        buffer = io.BytesIO()
+        self._client.download_fileobj(self._settings.bucket, storage_key, buffer)
+        return buffer.getvalue()
 
     def resolve_url(self, storage_key: str) -> str:
         return self.public_url(storage_key) or self.signed_url(storage_key)

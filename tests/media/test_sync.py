@@ -152,3 +152,67 @@ def test_sync_pending_telegram_replicas_uploads_local_assets(session, settings, 
     )
     assert telegram_replica.status == "ready"
     assert telegram_replica.telegram_file_id == "file-id"
+
+
+def test_sync_pending_media_replicas_repairs_missing_local_asset_from_s3(
+    session, settings, monkeypatch
+):
+    settings.media_s3_enabled = True
+    settings.media_s3_bucket = "archive-assets"
+    settings.media_s3_public_base_url = "https://cdn.example.com"
+
+    entry = Entry(
+        original_url="https://example.com/media-repair",
+        normalized_url="https://example.com/media-repair",
+        status="success",
+    )
+    session.add(entry)
+    session.flush()
+
+    archive_dir = settings.archive_root / "2026" / "03" / str(entry.id)
+    archive_dir.mkdir(parents=True, exist_ok=True)
+
+    asset = Asset(
+        entry_id=entry.id,
+        source_url="https://example.com/cover.png",
+        local_path="assets/cover.png",
+        asset_name="cover.png",
+    )
+    session.add(asset)
+    session.flush()
+    session.add(
+        AssetReplica(
+            asset_id=asset.id,
+            backend="s3",
+            status="ready",
+            storage_key=f"entries/{entry.id}/assets/cover.png",
+        )
+    )
+    session.commit()
+
+    class FakeS3MediaBackend:
+        def __init__(self, config):
+            self._config = config
+
+        def download(self, *, storage_key: str) -> bytes:
+            assert storage_key == f"entries/{entry.id}/assets/cover.png"
+            return b"restored-from-s3"
+
+    monkeypatch.setattr("linkharbor.media.sync.S3MediaBackend", FakeS3MediaBackend)
+
+    from linkharbor.media.sync import sync_pending_media_replicas
+
+    synced = sync_pending_media_replicas(session, settings)
+
+    restored_path = archive_dir / "assets" / "cover.png"
+    assert synced == 1
+    assert restored_path.read_bytes() == b"restored-from-s3"
+
+    local_replica = (
+        session.query(AssetReplica)
+        .filter(AssetReplica.asset_id == asset.id)
+        .filter(AssetReplica.backend == "local")
+        .one()
+    )
+    assert local_replica.status == "ready"
+    assert local_replica.local_path == "assets/cover.png"

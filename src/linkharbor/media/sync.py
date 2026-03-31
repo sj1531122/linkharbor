@@ -35,8 +35,52 @@ def _resolve_local_asset_path(
     return target
 
 
+def _target_local_asset_path(
+    archive_root: Path,
+    *,
+    entry_id: int,
+    relative_path: str | None,
+) -> Path | None:
+    if not relative_path:
+        return None
+
+    archive_dir = _find_archive_dir(archive_root, entry_id)
+    if archive_dir is None:
+        return None
+
+    root = archive_dir.resolve()
+    target = (archive_dir / relative_path).resolve()
+    if root not in target.parents and target != root:
+        return None
+    return target
+
+
 def _storage_key_for_asset(asset: Asset, relative_path: str) -> str:
     return f"entries/{asset.entry_id}/{relative_path.lstrip('./')}"
+
+
+def _ensure_local_replica(
+    session: Session,
+    *,
+    asset: Asset,
+    relative_path: str,
+) -> AssetReplica:
+    replica = (
+        session.query(AssetReplica)
+        .filter(AssetReplica.asset_id == asset.id)
+        .filter(AssetReplica.backend == "local")
+        .order_by(AssetReplica.id.desc())
+        .first()
+    )
+    if replica is None:
+        replica = AssetReplica(asset_id=asset.id, backend="local", status="ready")
+        session.add(replica)
+
+    replica.status = "ready"
+    replica.local_path = relative_path
+    replica.storage_key = relative_path
+    replica.error = None
+    return replica
 
 
 def sync_pending_s3_replicas(
@@ -196,3 +240,103 @@ def sync_pending_telegram_replicas(
         session.commit()
 
     return synced
+
+
+def _repair_missing_local_replicas(
+    session: Session,
+    settings: Settings,
+    *,
+    limit: int = 1,
+) -> int:
+    repaired = 0
+    assets = session.query(Asset).order_by(Asset.id.asc()).all()
+    for asset in assets:
+        if repaired >= limit:
+            break
+
+        local_replica = (
+            session.query(AssetReplica)
+            .filter(AssetReplica.asset_id == asset.id)
+            .filter(AssetReplica.backend == "local")
+            .order_by(AssetReplica.id.desc())
+            .first()
+        )
+        relative_path = local_replica.local_path if local_replica and local_replica.local_path else asset.local_path
+        if not relative_path:
+            continue
+
+        if _resolve_local_asset_path(
+            settings.archive_root,
+            entry_id=asset.entry_id,
+            relative_path=relative_path,
+        ) is not None:
+            continue
+
+        target = _target_local_asset_path(
+            settings.archive_root,
+            entry_id=asset.entry_id,
+            relative_path=relative_path,
+        )
+        if target is None:
+            continue
+
+        content: bytes | None = None
+        s3_replica = (
+            session.query(AssetReplica)
+            .filter(AssetReplica.asset_id == asset.id)
+            .filter(AssetReplica.backend == "s3")
+            .filter(AssetReplica.status == "ready")
+            .order_by(AssetReplica.id.desc())
+            .first()
+        )
+        if s3_replica is not None and s3_replica.storage_key and settings.media_s3.enabled:
+            try:
+                content = S3MediaBackend(settings.media_s3).download(storage_key=s3_replica.storage_key)
+            except Exception:  # pragma: no cover - defensive path
+                content = None
+
+        if content is None:
+            telegram_replica = (
+                session.query(AssetReplica)
+                .filter(AssetReplica.asset_id == asset.id)
+                .filter(AssetReplica.backend == "telegram")
+                .filter(AssetReplica.status == "ready")
+                .order_by(AssetReplica.id.desc())
+                .first()
+            )
+            if (
+                telegram_replica is not None
+                and telegram_replica.telegram_file_id
+                and settings.media_telegram.enabled
+                and settings.media_telegram.bot_token
+            ):
+                try:
+                    content = TelegramMediaBackend(
+                        settings.media_telegram.bot_token,
+                        settings.media_telegram.chat_id,
+                    ).download(file_id=telegram_replica.telegram_file_id)
+                except Exception:  # pragma: no cover - defensive path
+                    content = None
+
+        if content is None:
+            continue
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        _ensure_local_replica(session, asset=asset, relative_path=relative_path)
+        session.commit()
+        repaired += 1
+
+    return repaired
+
+
+def sync_pending_media_replicas(session: Session, settings: Settings) -> int:
+    synced = sync_pending_s3_replicas(session, settings, limit=1)
+    if synced:
+        return synced
+
+    synced = sync_pending_telegram_replicas(session, settings, limit=1)
+    if synced:
+        return synced
+
+    return _repair_missing_local_replicas(session, settings, limit=1)

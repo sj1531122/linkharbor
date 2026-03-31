@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from linkharbor.archive.worker import run_next_capture
 from linkharbor.config import Settings
 from linkharbor.db import bootstrap_storage, get_engine
+from linkharbor.media.sync import sync_pending_media_replicas
 
 
 def run_worker(
@@ -21,7 +22,8 @@ def run_worker(
     while max_loops is None or loop_count < max_loops:
         with Session(engine) as session:
             capture = run_next_capture(session, settings.archive_root, settings)
-        if capture is None:
+            media_work = sync_pending_media_replicas(session, settings)
+        if capture is None and not media_work:
             time.sleep(interval)
         loop_count += 1
 
