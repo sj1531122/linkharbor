@@ -36,6 +36,74 @@ def test_archive_index_lists_entries(test_client, seeded_entry):
     assert seeded_entry.original_url in response.text
 
 
+def test_archive_index_uses_reading_home_layout(test_client, seeded_entry):
+    response = test_client.get("/")
+
+    assert response.status_code == 200
+    assert 'class="home-hero"' in response.text
+    assert 'class="home-feature"' in response.text
+    assert 'class="story-grid"' in response.text
+    assert 'name="q"' in response.text
+    assert 'name="source"' not in response.text
+
+
+def test_archive_index_renders_featured_story_summary_cover_and_source_host(
+    test_client, session, settings, seeded_entry
+):
+    entry = Entry(
+        original_url="https://news.example.com/feature",
+        normalized_url="https://news.example.com/feature",
+        status="partial_success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Feature story",
+        readable_html=(
+            '<article><img src="assets/cover.png" alt="cover">'
+            "<p>Lead paragraph for the featured story that should surface on the homepage.</p>"
+            "</article>"
+        ),
+    )
+
+    response = test_client.get("/")
+
+    assert response.status_code == 200
+    assert "Feature story" in response.text
+    assert "Lead paragraph for the featured story" in response.text
+    assert f'src="/archive/{entry.id}/assets/cover.png"' in response.text
+    assert "news.example.com" in response.text
+    assert "partial_success" in response.text
+    assert 'action="/entries/' not in response.text
+
+
+def test_archive_index_omits_summary_and_cover_blocks_when_missing(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://plain.example.com/post",
+        normalized_url="https://plain.example.com/post",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Plain story",
+        readable_html="<article><h1>Plain story</h1></article>",
+    )
+
+    response = test_client.get("/")
+
+    assert response.status_code == 200
+    assert "Plain story" in response.text
+    assert 'class="story-card-summary"' not in response.text
+    assert 'class="story-card-media"' not in response.text
+
+
 def test_failed_entry_can_be_requeued(test_client, failed_capture):
     response = test_client.post(
         f"/entries/{failed_capture.entry_id}/retry",
@@ -58,6 +126,15 @@ def test_failed_view_shows_retry_action_and_error_message(test_client, failed_ca
     assert response.status_code == 200
     assert f'action="/entries/{failed_capture.entry_id}/retry"' in response.text
     assert "boom" in response.text
+
+
+def test_failed_view_keeps_retry_controls_after_homepage_redesign(test_client, failed_capture):
+    response = test_client.get("/failed")
+
+    assert response.status_code == 200
+    assert f'action="/entries/{failed_capture.entry_id}/retry"' in response.text
+    assert "boom" in response.text
+    assert 'class="failed-list"' in response.text
 
 
 def test_entry_detail_shows_entry_content(test_client, seeded_entry):
