@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -8,6 +9,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from linkharbor.config import Settings
 from linkharbor.db import get_engine
 from linkharbor.media.service import MediaService
 from linkharbor.models import Capture, Entry
@@ -20,6 +22,18 @@ templates = Jinja2Templates(
 SAFE_CONTENT_ATTRS = {"href", "src", "alt", "title"}
 WECHAT_PROMO_PREFIXES = ("想看更多", "请持续关注")
 WECHAT_TAIL_MARKERS = ("关于", "微信扫一扫", "关注该公众号", "继续滑动看下一个")
+HOME_SUMMARY_MAX_CHARS = 220
+
+
+@dataclass(slots=True)
+class HomeEntryCard:
+    entry_id: int
+    entry_url: str
+    title: str
+    summary: str | None
+    cover_url: str | None
+    source_host: str
+    status: str
 
 
 def _find_archive_dir(archive_root: Path, entry_id: int) -> Path | None:
@@ -36,6 +50,20 @@ def _load_entry_metadata(archive_root: Path, entry_id: int) -> dict:
     if not metadata_path.exists():
         return {}
     return json.loads(metadata_path.read_text(encoding="utf-8"))
+
+
+def _load_archive_text(
+    archive_root: Path,
+    entry_id: int,
+    filename: str,
+) -> str:
+    archive_dir = _find_archive_dir(archive_root, entry_id)
+    if archive_dir is None:
+        return ""
+    target = archive_dir / filename
+    if not target.exists():
+        return ""
+    return target.read_text(encoding="utf-8")
 
 
 def _rewrite_local_asset_urls(container: BeautifulSoup, entry_id: int) -> None:
@@ -154,6 +182,79 @@ def _sanitize_display_html(html: str, *, entry_id: int | None = None) -> str:
     return display_root.decode_contents()
 
 
+def _normalize_home_text(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _truncate_home_summary(text: str, limit: int = HOME_SUMMARY_MAX_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    trimmed = text[: limit - 1].rsplit(" ", 1)[0].strip()
+    if not trimmed:
+        trimmed = text[: limit - 1].strip()
+    return f"{trimmed}…"
+
+
+def _extract_home_title(readable_html: str) -> str | None:
+    sanitized = _sanitize_display_html(readable_html)
+    if not sanitized:
+        return None
+
+    soup = BeautifulSoup(f"<article>{sanitized}</article>", "html.parser")
+    heading = soup.find(["h1", "h2", "h3"])
+    if heading is None:
+        return None
+
+    text = _normalize_home_text(heading.get_text(" ", strip=True))
+    return text or None
+
+
+def _extract_home_summary(readable_html: str) -> str | None:
+    sanitized = _sanitize_display_html(readable_html)
+    if not sanitized:
+        return None
+
+    soup = BeautifulSoup(f"<article>{sanitized}</article>", "html.parser")
+    for node in soup.find_all(["p", "blockquote", "li"]):
+        text = _normalize_home_text(node.get_text(" ", strip=True))
+        if len(text) >= 40:
+            return _truncate_home_summary(text)
+    return None
+
+
+def _extract_home_cover_url(readable_html: str, *, entry_id: int) -> str | None:
+    sanitized = _sanitize_display_html(readable_html, entry_id=entry_id)
+    if not sanitized:
+        return None
+
+    soup = BeautifulSoup(f"<article>{sanitized}</article>", "html.parser")
+    image = soup.find("img", src=True)
+    if image is None:
+        return None
+
+    src = image.get("src")
+    if not isinstance(src, str):
+        return None
+    return src or None
+
+
+def _build_home_entry_card(settings: Settings, entry: Entry) -> HomeEntryCard:
+    metadata = _load_entry_metadata(settings.archive_root, entry.id)
+    readable_path = str(metadata.get("readable_path") or "readable.html")
+    readable_html = _load_archive_text(settings.archive_root, entry.id, readable_path)
+    title = metadata.get("title") or _extract_home_title(readable_html) or entry.original_url
+
+    return HomeEntryCard(
+        entry_id=entry.id,
+        entry_url=f"/entries/{entry.id}",
+        title=title,
+        summary=_extract_home_summary(readable_html),
+        cover_url=_extract_home_cover_url(readable_html, entry_id=entry.id),
+        source_host=urlsplit(entry.original_url).netloc or entry.original_url,
+        status=entry.status,
+    )
+
+
 def _entry_matches(entry: Entry, metadata: dict, query: str, source: str) -> bool:
     if query:
         haystack = " ".join(
@@ -208,15 +309,19 @@ def archive_index(request: Request) -> HTMLResponse:
         if _entry_matches(entry, metadata, query, source):
             filtered_entries.append(entry)
 
+    cards = [_build_home_entry_card(settings, entry) for entry in filtered_entries]
+    featured_card = cards[0] if cards else None
+    story_cards = cards[1:] if len(cards) > 1 else []
+
     return templates.TemplateResponse(
         request,
         "index.html",
         {
-            "entries": filtered_entries,
-            "title": "Archive",
+            "featured_card": featured_card,
+            "story_cards": story_cards,
             "q": query,
             "source": source,
-            "failed_details": {},
+            "active_nav": "archive",
         },
     )
 
@@ -238,13 +343,14 @@ def failed_entries(request: Request) -> HTMLResponse:
 
     return templates.TemplateResponse(
         request,
-        "index.html",
+        "failed.html",
         {
             "entries": filtered_entries,
             "title": "Failed",
             "q": query,
             "source": source,
             "failed_details": failed_details,
+            "active_nav": "failed",
         },
     )
 
