@@ -1,32 +1,76 @@
 {% extends "layout.html" %}
 
 {% block content %}
-<h1>{{ title }}</h1>
-<form method="get" class="panel">
-  <label>
-    Search
-    <input type="search" name="q" value="{{ q or '' }}">
-  </label>
-  <label>
-    Source
-    <input type="search" name="source" value="{{ source or '' }}">
-  </label>
-  <button type="submit">Filter</button>
-</form>
-<ul>
-  {% for entry in entries %}
-  {% set failed_detail = failed_details.get(entry.id) if failed_details else None %}
-  <li>
-    <a href="/entries/{{ entry.id }}">{{ entry.original_url }}</a> <span>{{ entry.status }}</span>
-    {% if failed_detail and failed_detail.error %}
-    <p>{{ failed_detail.error }}</p>
+<section class="home-hero">
+  <div class="home-hero-copy">
+    <p class="home-kicker">Personal Archive</p>
+    <h1 class="home-title">LinkHarbor</h1>
+    <p class="home-dek">A reading-first inbox for archived links, snapshots, and long-form notes.</p>
+  </div>
+  <form method="get" class="home-search" role="search">
+    <label class="home-search-label" for="home-search-input">Search archive</label>
+    <div class="home-search-row">
+      <input
+        id="home-search-input"
+        type="search"
+        name="q"
+        value="{{ q or '' }}"
+        placeholder="Search archived stories"
+      >
+      <button type="submit">Search</button>
+    </div>
+  </form>
+</section>
+
+{% if featured_card %}
+<article class="home-feature">
+  <a href="{{ featured_card.entry_url }}" class="home-feature-link">
+    {% if featured_card.cover_url %}
+    <div class="story-card-media">
+      <img src="{{ featured_card.cover_url }}" alt="">
+    </div>
     {% endif %}
-    {% if failed_detail %}
-    <form method="post" action="/entries/{{ entry.id }}/retry">
-      <button type="submit">Retry</button>
-    </form>
-    {% endif %}
-  </li>
+    <div class="home-feature-body">
+      <div class="story-card-meta">
+        <span class="story-card-source">{{ featured_card.source_host }}</span>
+        <span class="story-card-status">{{ featured_card.status }}</span>
+      </div>
+      <h2 class="home-feature-title">{{ featured_card.title }}</h2>
+      {% if featured_card.summary %}
+      <p class="story-card-summary">{{ featured_card.summary }}</p>
+      {% endif %}
+    </div>
+  </a>
+</article>
+{% endif %}
+
+<section class="story-grid" aria-label="Archived stories">
+  {% for card in story_cards %}
+  <article class="story-card">
+    <a href="{{ card.entry_url }}" class="story-card-link">
+      {% if card.cover_url %}
+      <div class="story-card-media">
+        <img src="{{ card.cover_url }}" alt="">
+      </div>
+      {% endif %}
+      <div class="story-card-body">
+        <div class="story-card-meta">
+          <span class="story-card-source">{{ card.source_host }}</span>
+          <span class="story-card-status">{{ card.status }}</span>
+        </div>
+        <h2 class="story-card-title">{{ card.title }}</h2>
+        {% if card.summary %}
+        <p class="story-card-summary">{{ card.summary }}</p>
+        {% endif %}
+      </div>
+    </a>
+  </article>
   {% endfor %}
-</ul>
+</section>
+
+{% if not featured_card %}
+<section class="home-empty">
+  <p>No archived stories yet.</p>
+</section>
+{% endif %}
 {% endblock %}

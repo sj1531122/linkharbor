@@ -1,0 +1,42 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<section class="failed-page">
+  <header class="failed-header">
+    <p class="failed-kicker">Operations</p>
+    <h1>{{ title }}</h1>
+  </header>
+
+  <form method="get" class="panel">
+    <label>
+      Search
+      <input type="search" name="q" value="{{ q or '' }}">
+    </label>
+    <label>
+      Source
+      <input type="search" name="source" value="{{ source or '' }}">
+    </label>
+    <button type="submit">Filter</button>
+  </form>
+
+  <ul class="failed-list">
+    {% for entry in entries %}
+    {% set failed_detail = failed_details.get(entry.id) if failed_details else None %}
+    <li class="failed-item">
+      <div class="failed-item-main">
+        <a href="/entries/{{ entry.id }}">{{ entry.original_url }}</a>
+        <span>{{ entry.status }}</span>
+      </div>
+      {% if failed_detail and failed_detail.error %}
+      <p class="failed-item-error">{{ failed_detail.error }}</p>
+      {% endif %}
+      {% if failed_detail %}
+      <form method="post" action="/entries/{{ entry.id }}/retry">
+        <button type="submit">Retry</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}
