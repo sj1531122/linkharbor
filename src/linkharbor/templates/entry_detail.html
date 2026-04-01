@@ -1,18 +1,37 @@
 {% extends "layout.html" %}
 
 {% block content %}
-<h1>{{ entry.original_url }}</h1>
-<p><a href="{{ entry.original_url }}">Open original</a></p>
-<div class="tabs">
-  <span>Readable</span>
-  <span>Snapshot</span>
-  <span>Markdown</span>
-  <span>Metadata</span>
-</div>
-<section class="panel">{{ readable_html | safe }}</section>
-{% if snapshot_srcdoc %}
-<iframe class="panel snapshot-frame" sandbox="" srcdoc="{{ snapshot_srcdoc }}"></iframe>
-{% endif %}
-<pre class="panel">{{ markdown_text }}</pre>
-<pre class="panel">{{ metadata_text }}</pre>
+<article class="reader-page">
+  <header class="reader-header">
+    <p class="reader-eyebrow">Archived Entry</p>
+    <h1 class="reader-title">{{ display_title }}</h1>
+    <p class="reader-source"><a href="{{ entry.original_url }}">Open original</a></p>
+  </header>
+
+  <section class="reader-card">
+    <p class="reader-mode">Readable</p>
+    <div class="reader-body">{{ readable_html | safe }}</div>
+  </section>
+
+  <section class="artifact-stack">
+    {% if snapshot_srcdoc %}
+    <details class="artifact-block">
+      <summary>Snapshot</summary>
+      <iframe class="snapshot-frame" sandbox="" srcdoc="{{ snapshot_srcdoc }}"></iframe>
+    </details>
+    {% endif %}
+    {% if markdown_text %}
+    <details class="artifact-block">
+      <summary>Markdown</summary>
+      <pre class="artifact-pre">{{ markdown_text }}</pre>
+    </details>
+    {% endif %}
+    {% if metadata_text %}
+    <details class="artifact-block">
+      <summary>Metadata</summary>
+      <pre class="artifact-pre">{{ metadata_text }}</pre>
+    </details>
+    {% endif %}
+  </section>
+</article>
 {% endblock %}
