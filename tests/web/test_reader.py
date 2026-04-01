@@ -33,7 +33,9 @@ def test_archive_index_lists_entries(test_client, seeded_entry):
     response = test_client.get("/")
 
     assert response.status_code == 200
-    assert seeded_entry.original_url in response.text
+    assert "Seeded article" in response.text
+    assert "example.com" in response.text
+    assert f'href="/entries/{seeded_entry.id}"' in response.text
 
 
 def test_archive_index_uses_reading_home_layout(test_client, seeded_entry):
@@ -102,6 +104,15 @@ def test_archive_index_omits_summary_and_cover_blocks_when_missing(
     assert "Plain story" in response.text
     assert 'class="story-card-summary"' not in response.text
     assert 'class="story-card-media"' not in response.text
+
+
+def test_archive_index_uses_editorial_card_class_names(test_client, seeded_entry):
+    response = test_client.get("/")
+
+    assert response.status_code == 200
+    assert 'class="home-title"' in response.text
+    assert 'class="story-card story-card-feature"' in response.text
+    assert 'class="story-card-status"' in response.text
 
 
 def test_failed_entry_can_be_requeued(test_client, failed_capture):
@@ -459,8 +470,9 @@ def test_archive_index_filters_by_query(test_client, session, settings, seeded_e
     response = test_client.get("/", params={"q": "Second"})
 
     assert response.status_code == 200
-    assert entry.original_url in response.text
-    assert seeded_entry.original_url not in response.text
+    assert "Second story" in response.text
+    assert "another.example" in response.text
+    assert "Seeded article" not in response.text
 
 
 def test_archive_index_filters_by_source(test_client, session, settings, seeded_entry):
@@ -476,8 +488,9 @@ def test_archive_index_filters_by_source(test_client, session, settings, seeded_
     response = test_client.get("/", params={"source": "another.example"})
 
     assert response.status_code == 200
-    assert entry.original_url in response.text
-    assert seeded_entry.original_url not in response.text
+    assert "Second story" in response.text
+    assert "another.example" in response.text
+    assert "Seeded article" not in response.text
 
 
 def test_retry_resets_failed_entry_status_to_pending(test_client, session, failed_capture):

@@ -24,23 +24,25 @@
 
 {% if featured_card %}
 <article class="home-feature">
-  <a href="{{ featured_card.entry_url }}" class="home-feature-link">
-    {% if featured_card.cover_url %}
-    <div class="story-card-media">
-      <img src="{{ featured_card.cover_url }}" alt="">
-    </div>
-    {% endif %}
-    <div class="home-feature-body">
-      <div class="story-card-meta">
-        <span class="story-card-source">{{ featured_card.source_host }}</span>
-        <span class="story-card-status">{{ featured_card.status }}</span>
+  <div class="story-card story-card-feature">
+    <a href="{{ featured_card.entry_url }}" class="home-feature-link">
+      {% if featured_card.cover_url %}
+      <div class="story-card-media">
+        <img src="{{ featured_card.cover_url }}" alt="">
       </div>
-      <h2 class="home-feature-title">{{ featured_card.title }}</h2>
-      {% if featured_card.summary %}
-      <p class="story-card-summary">{{ featured_card.summary }}</p>
       {% endif %}
-    </div>
-  </a>
+      <div class="home-feature-body">
+        <div class="story-card-meta">
+          <span class="story-card-source">{{ featured_card.source_host }}</span>
+          <span class="story-card-status">{{ featured_card.status }}</span>
+        </div>
+        <h2 class="home-feature-title">{{ featured_card.title }}</h2>
+        {% if featured_card.summary %}
+        <p class="story-card-summary">{{ featured_card.summary }}</p>
+        {% endif %}
+      </div>
+    </a>
+  </div>
 </article>
 {% endif %}
 
