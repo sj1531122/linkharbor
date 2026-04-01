@@ -104,6 +104,271 @@ def test_entry_detail_sanitizes_readable_html_and_sandboxes_snapshot(
     assert "<script>window.inlineSnapshot = true;</script>" not in response.text
 
 
+def test_entry_detail_sanitizes_wechat_snapshot_into_visible_content(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://mp.weixin.qq.com/s/example-snapshot",
+        normalized_url="https://mp.weixin.qq.com/s/example-snapshot",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Wechat snapshot story",
+        readable_html="<article><p>Readable body</p></article>",
+        snapshot_html=(
+            "<html><body>"
+            '<div class="rich_media">'
+            "<h1>Snapshot title</h1>"
+            '<div id="js_content" class="rich_media_content" style="visibility:hidden;opacity:0">'
+            "<p>Snapshot body</p>"
+            "</div>"
+            '<script>window.snapshotBoot = true;</script>'
+            "</div>"
+            "</body></html>"
+        ),
+    )
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert "Snapshot body" in response.text
+    assert "visibility:hidden" not in response.text
+    assert "window.snapshotBoot" not in response.text
+    assert "rich_media_content" not in response.text
+
+
+def test_entry_detail_strips_presentation_attrs_from_readable_html(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://example.com/styled",
+        normalized_url="https://example.com/styled",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Styled story",
+        readable_html=(
+            '<article id="js_content" class="rich_media_content" data-track="1">'
+            '<h1 style="color:red" onclick="alert(1)">Styled heading</h1>'
+            '<p style="visibility:hidden">Should disappear</p>'
+            '<p><a href="https://example.com/out" style="font-size:12px" data-link="1">Keep link</a></p>'
+            '<img src="https://example.com/image.png" style="width:300px" data-src="lazy">'
+            "</article>"
+        ),
+        snapshot_html="<article>Snapshot body</article>",
+    )
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert "Styled heading" in response.text
+    assert "Should disappear" not in response.text
+    assert 'id="js_content"' not in response.text
+    assert 'class="rich_media_content"' not in response.text
+    assert 'data-track="1"' not in response.text
+    assert 'style="color:red"' not in response.text
+    assert 'onclick="alert(1)"' not in response.text
+    assert 'href="https://example.com/out"' in response.text
+    assert 'src="https://example.com/image.png"' in response.text
+
+
+def test_entry_detail_uses_reader_focused_layout(test_client, session, settings):
+    entry = Entry(
+        original_url="https://example.com/focused",
+        normalized_url="https://example.com/focused",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Focused story",
+        readable_html="<article><h1>Focused story</h1><p>Body text</p></article>",
+        snapshot_html="<article>Snapshot body</article>",
+    )
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert 'class="reader-page"' in response.text
+    assert 'class="reader-body"' in response.text
+    assert "Focused story" in response.text
+    assert f'href="{entry.original_url}"' in response.text
+    assert "<details" in response.text
+    assert ">Snapshot<" in response.text
+    assert ">Markdown<" in response.text
+    assert ">Metadata<" in response.text
+
+
+def test_entry_detail_rewrites_localized_asset_paths_and_serves_archive_assets(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://example.com/assets",
+        normalized_url="https://example.com/assets",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Asset story",
+        readable_html='<article><img src="assets/cover.png" alt="cover"></article>',
+        snapshot_html="<article>Snapshot body</article>",
+    )
+    archive_dir = settings.archive_root / "2026" / "03" / str(entry.id)
+    (archive_dir / "assets").mkdir(exist_ok=True)
+    (archive_dir / "assets" / "cover.png").write_bytes(b"fake-image")
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert f'src="/archive/{entry.id}/assets/cover.png"' in response.text
+
+    asset_response = test_client.get(f"/archive/{entry.id}/assets/cover.png")
+
+    assert asset_response.status_code == 200
+    assert asset_response.content == b"fake-image"
+
+
+def test_entry_detail_promotes_deferred_image_sources_from_readable_html(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://example.com/deferred-images",
+        normalized_url="https://example.com/deferred-images",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Deferred image story",
+        readable_html='<article><img data-src="https://example.com/deferred.png" alt="cover"></article>',
+        snapshot_html="<article>Snapshot body</article>",
+    )
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert 'src="https://example.com/deferred.png"' in response.text
+
+
+def test_entry_detail_skips_children_of_removed_hidden_wrappers(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://example.com/hidden-wrapper",
+        normalized_url="https://example.com/hidden-wrapper",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Hidden wrapper story",
+        readable_html=(
+            "<article>"
+            '<div style="display:none"><span>Hidden child</span></div>'
+            "<p>Visible body</p>"
+            "</article>"
+        ),
+        snapshot_html="<article>Snapshot body</article>",
+    )
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert "Visible body" in response.text
+    assert "Hidden child" not in response.text
+
+
+def test_entry_detail_prefers_wechat_content_root_over_hidden_shell(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://mp.weixin.qq.com/s/example",
+        normalized_url="https://mp.weixin.qq.com/s/example",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Wechat shell story",
+        readable_html=(
+            '<div class="rich_media">'
+            '<div id="js_content" class="rich_media_content" '
+            'style="visibility: hidden; opacity: 0;">'
+            "<p>Visible body</p>"
+            "</div>"
+            '<div id="wx_stream_article_slide_tip"><span>继续滑动看下一个</span></div>'
+            "</div>"
+        ),
+        snapshot_html="<article>Snapshot body</article>",
+    )
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert "Visible body" in response.text
+    assert "继续滑动看下一个" not in response.text
+
+
+def test_entry_detail_trims_wechat_promotional_scaffolding(
+    test_client, session, settings
+):
+    entry = Entry(
+        original_url="https://mp.weixin.qq.com/s/promo",
+        normalized_url="https://mp.weixin.qq.com/s/promo",
+        status="success",
+    )
+    session.add(entry)
+    session.commit()
+    _write_archive(
+        settings,
+        entry.id,
+        title="Wechat promo story",
+        readable_html=(
+            '<div id="js_content" style="visibility: hidden; opacity: 0;">'
+            '<p><a href="https://example.com/teaser"><img src="assets/cover.png"></a></p>'
+            "<p>想看更多精彩回顾，</p>"
+            "<p>请持续关注某某公众号</p>"
+            "<blockquote><p>Actual intro</p></blockquote>"
+            "<p>Body text</p>"
+            "<p>PS. 后台回复关键词获取资料</p>"
+            '<section><a href="https://example.com/related"><img src="assets/next.png"></a></section>'
+            "<pre><section><p><strong>关于某号</strong></p></section></pre>"
+            "</div>"
+        ),
+        snapshot_html="<article>Snapshot body</article>",
+    )
+
+    response = test_client.get(f"/entries/{entry.id}")
+
+    assert response.status_code == 200
+    assert "Actual intro" in response.text
+    assert "Body text" in response.text
+    assert "PS. 后台回复关键词获取资料" in response.text
+    assert "想看更多精彩回顾" not in response.text
+    assert "请持续关注某某公众号" not in response.text
+    assert "关于某号" not in response.text
+    assert 'href="https://example.com/related"' not in response.text
+
+
 def test_archive_index_filters_by_query(test_client, session, settings, seeded_entry):
     entry = Entry(
         original_url="https://another.example/story",

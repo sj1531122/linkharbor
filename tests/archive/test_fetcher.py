@@ -9,6 +9,7 @@ def test_is_wechat_article_url_matches_mp_article_links():
     from linkharbor.archive.wechat import is_wechat_article_url
 
     assert is_wechat_article_url("https://mp.weixin.qq.com/s?__biz=123") is True
+    assert is_wechat_article_url("https://mp.weixin.qq.com/s/B9UptX1zLLNazEUOi2zqaQ") is True
     assert is_wechat_article_url("https://mp.weixin.qq.com/cgi-bin/home?t=home/index") is False
     assert is_wechat_article_url("https://example.com/post") is False
 
@@ -99,6 +100,42 @@ def test_fetcher_retries_blocked_wechat_page_with_credentials(tmp_path, respx_mo
     from linkharbor.config import WechatArticleCredentials
 
     url = "https://mp.weixin.qq.com/s?__biz=123"
+    calls = {"count": 0}
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if request.headers.get("cookie") == "foo=bar":
+            return httpx.Response(
+                200,
+                text="<html><body><h1>Recovered</h1><div id='js_content'>Recovered article body</div></body></html>",
+            )
+        return httpx.Response(
+            200,
+            text="<html><body>环境异常，完成验证后即可继续访问。去验证</body></html>",
+        )
+
+    respx_mock.get(url).mock(side_effect=responder)
+    enriched_settings = settings.model_copy(
+        update={"wechat_article_credentials": WechatArticleCredentials(cookie="foo=bar")}
+    )
+
+    result = fetch_and_snapshot(url, tmp_path, enriched_settings)
+
+    assert result.status == "success"
+    assert calls["count"] == 2
+    metadata = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+    assert metadata["wechat_blocked"] is True
+    assert metadata["wechat_credentials_used"] is True
+    assert metadata["wechat_fetch_reason"] == "credential_retry_succeeded"
+
+
+def test_fetcher_retries_blocked_wechat_short_link_with_credentials(tmp_path, respx_mock, settings):
+    import httpx
+
+    from linkharbor.archive.fetcher import fetch_and_snapshot
+    from linkharbor.config import WechatArticleCredentials
+
+    url = "https://mp.weixin.qq.com/s/B9UptX1zLLNazEUOi2zqaQ"
     calls = {"count": 0}
 
     def responder(request: httpx.Request) -> httpx.Response:

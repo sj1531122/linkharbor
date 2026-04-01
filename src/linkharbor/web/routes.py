@@ -279,7 +279,10 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
             display_title = metadata.get("title") or display_title
             snapshot_path = metadata.get("snapshot_path")
             if snapshot_path and (archive_dir / snapshot_path).exists():
-                snapshot_srcdoc = (archive_dir / snapshot_path).read_text(encoding="utf-8")
+                snapshot_srcdoc = _sanitize_display_html(
+                    (archive_dir / snapshot_path).read_text(encoding="utf-8"),
+                    entry_id=entry_id,
+                )
 
     return templates.TemplateResponse(
         request,

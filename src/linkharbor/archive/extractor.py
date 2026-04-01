@@ -565,12 +565,52 @@ def extract_title(html: str) -> str | None:
     return None
 
 
+def _guess_asset_extension(filename: str, content_type: str | None) -> str:
+    if Path(filename).suffix:
+        return ""
+    if not content_type:
+        return ""
+    guessed = mimetypes.guess_extension(content_type.split(";", 1)[0].strip())
+    return guessed or ""
+
+
+def _build_asset_filename(
+    asset_url: str,
+    *,
+    content_type: str | None,
+    assigned_filenames: dict[str, str],
+    used_filenames: set[str],
+) -> str:
+    cached = assigned_filenames.get(asset_url)
+    if cached is not None:
+        return cached
+
+    parsed = urlparse(asset_url)
+    original_name = Path(parsed.path).name or "image"
+    extension = _guess_asset_extension(original_name, content_type)
+    if extension and not Path(original_name).suffix:
+        filename = f"{original_name}{extension}"
+    else:
+        filename = original_name
+
+    if filename in used_filenames:
+        stem = Path(filename).stem or "image"
+        suffix = Path(filename).suffix
+        filename = f"{stem}-{hashlib.sha256(asset_url.encode('utf-8')).hexdigest()[:8]}{suffix}"
+
+    assigned_filenames[asset_url] = filename
+    used_filenames.add(filename)
+    return filename
+
+
 def localize_images(
     readable_html: str, base_url: str, archive_dir: Path
 ) -> tuple[str, list[AssetRecord]]:
     soup = BeautifulSoup(readable_html, "html.parser")
     assets_dir = ensure_archive_dir(archive_dir / "assets")
     assets: list[AssetRecord] = []
+    assigned_filenames: dict[str, str] = {}
+    used_filenames: set[str] = set()
 
     for image in soup.find_all("img"):
         src = image.get("src") or image.get("data-src")
@@ -579,12 +619,17 @@ def localize_images(
         asset_url = urljoin(base_url, src)
         if asset_url.startswith("data:"):
             continue
-        filename = Path(urlparse(asset_url).path).name or "image.bin"
-        target_path = assets_dir / filename
         try:
             response = httpx.get(asset_url, follow_redirects=True, timeout=10.0)
             response.raise_for_status()
             content = response.content
+            filename = _build_asset_filename(
+                asset_url,
+                content_type=response.headers.get("content-type"),
+                assigned_filenames=assigned_filenames,
+                used_filenames=used_filenames,
+            )
+            target_path = assets_dir / filename
             target_path.write_bytes(content)
         except (httpx.HTTPError, OSError):
             logger.warning("failed to localize image asset_url=%s", asset_url)

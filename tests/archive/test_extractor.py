@@ -53,6 +53,30 @@ def test_extractor_localizes_deferred_images_from_data_src(tmp_path, respx_mock)
     assert 'src="assets/deferred.png"' in readable_html
 
 
+def test_extractor_keeps_distinct_wechat_images_when_urls_share_same_path_name(tmp_path, respx_mock):
+    from linkharbor.archive.extractor import extract_archive
+
+    first_url = "https://mmbiz.qpic.cn/mmbiz_png/example/640?wx_fmt=png"
+    second_url = "https://mmbiz.qpic.cn/mmbiz_jpg/example/640?wx_fmt=jpeg"
+    html = (
+        '<html><body><article><h1>Example heading</h1>'
+        f'<img data-src="{first_url}">'
+        f'<img data-src="{second_url}">'
+        "</article></body></html>"
+    )
+    respx_mock.get(first_url).respond(200, content=b"first-image", headers={"content-type": "image/png"})
+    respx_mock.get(second_url).respond(200, content=b"second-image", headers={"content-type": "image/jpeg"})
+
+    result = extract_archive(html=html, base_url="https://example.com/post", archive_dir=tmp_path)
+
+    local_paths = [asset.local_path for asset in result.assets]
+
+    assert len(local_paths) == 2
+    assert len(set(local_paths)) == 2
+    assert (tmp_path / local_paths[0]).read_bytes() == b"first-image"
+    assert (tmp_path / local_paths[1]).read_bytes() == b"second-image"
+
+
 def test_extractor_skips_broken_images_and_keeps_readable_output(tmp_path, respx_mock):
     from linkharbor.archive.extractor import extract_archive
 

@@ -15,6 +15,7 @@ from linkharbor.models import Capture, Entry
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
+        _env_file=None,
         data_dir=tmp_path,
         sqlite_path=tmp_path / "linkharbor.db",
         archive_root=tmp_path / "archive",

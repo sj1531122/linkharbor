@@ -18,7 +18,10 @@ DEFAULT_WECHAT_USER_AGENT = (
 
 def is_wechat_article_url(url: str) -> bool:
     parsed = urlsplit(url)
-    return parsed.scheme in {"http", "https"} and parsed.netloc == "mp.weixin.qq.com" and parsed.path == "/s"
+    if parsed.scheme not in {"http", "https"} or parsed.netloc != "mp.weixin.qq.com":
+        return False
+
+    return parsed.path == "/s" or parsed.path.startswith("/s/")
 
 
 def looks_like_wechat_block_page(html: str) -> bool:
