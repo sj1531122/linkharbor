@@ -37,6 +37,25 @@ def test_bootstrap_storage_creates_media_replica_table(tmp_path: Path):
     assert "asset_replicas" in table_names
 
 
+def test_bootstrap_storage_falls_back_to_project_local_data_when_docker_paths_are_unwritable(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    settings = Settings(
+        data_dir=Path("/data"),
+        sqlite_path=Path("/data/linkharbor.db"),
+        archive_root=Path("/data/archive"),
+    )
+
+    bootstrap_storage(settings)
+
+    assert settings.data_dir == Path("data")
+    assert settings.sqlite_path == Path("data/linkharbor.db")
+    assert settings.archive_root == Path("data/archive")
+    assert (tmp_path / "data" / "linkharbor.db").exists()
+    assert (tmp_path / "data" / "archive").is_dir()
+
+
 def test_settings_ignore_non_app_env_keys(tmp_path: Path):
     env_file = tmp_path / ".env"
     env_file.write_text(

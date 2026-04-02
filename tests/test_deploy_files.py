@@ -39,9 +39,11 @@ def test_deployment_docs_include_docker_and_tunnel_variables():
     readme = readme_path.read_text(encoding="utf-8")
 
     assert "TUNNEL_TOKEN=" in env_example
-    assert "LINKHARBOR_SQLITE_PATH=/data/linkharbor.db" in env_example
-    assert "LINKHARBOR_ARCHIVE_ROOT=/data/archive" in env_example
+    assert "LINKHARBOR_SQLITE_PATH=data/linkharbor.db" in env_example
+    assert "LINKHARBOR_ARCHIVE_ROOT=data/archive" in env_example
+    assert "LINKHARBOR_DATA_DIR=data" in env_example
     assert "docker compose up -d --build app worker" in readme
     assert "docker compose --profile tunnel up -d cloudflared" in readme
     assert "https://wechat.yinyanbo.eu.org/wechat/callback" in readme
     assert "http://127.0.0.1:8000" in readme
+    assert "Docker compose overrides these storage paths to `/data` inside the container." in readme

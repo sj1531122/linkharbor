@@ -48,6 +48,14 @@ cp .env.example .env
 ~/.local/bin/uv run playwright install chromium
 ```
 
+For local runs, keep the default storage paths from `.env.example`:
+
+```bash
+LINKHARBOR_SQLITE_PATH=data/linkharbor.db
+LINKHARBOR_ARCHIVE_ROOT=data/archive
+LINKHARBOR_DATA_DIR=data
+```
+
 Start the web app:
 
 ```bash
@@ -84,12 +92,14 @@ LINKHARBOR_ALLOWED_SENDER_IDS=["sender-123"]
 LINKHARBOR_WECHAT_APP_ID=
 LINKHARBOR_WECHAT_ENCODING_AES_KEY=
 LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS={"cookie":"foo=bar; baz=qux","user_agent":"Mozilla/5.0"}
-LINKHARBOR_SQLITE_PATH=/data/linkharbor.db
-LINKHARBOR_ARCHIVE_ROOT=/data/archive
-LINKHARBOR_DATA_DIR=/data
+LINKHARBOR_SQLITE_PATH=data/linkharbor.db
+LINKHARBOR_ARCHIVE_ROOT=data/archive
+LINKHARBOR_DATA_DIR=data
 LINKHARBOR_WORKER_POLL_INTERVAL_SECONDS=5
 TUNNEL_TOKEN=replace-with-cloudflare-tunnel-token
 ```
+
+Docker compose overrides these storage paths to `/data` inside the container.
 
 Notes:
 
