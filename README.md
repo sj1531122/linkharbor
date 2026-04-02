@@ -80,9 +80,12 @@ Add these variables to `.env`:
 
 ```bash
 LINKHARBOR_ADMIN_USERNAME=admin
-LINKHARBOR_ADMIN_PASSWORD_HASH=pbkdf2_sha256$600000$replace-with-generated-salt$replace-with-generated-digest
+LINKHARBOR_ADMIN_PASSWORD_HASH='pbkdf2_sha256$600000$replace-with-generated-salt$replace-with-generated-digest'
 LINKHARBOR_ADMIN_SESSION_SECRET=replace-with-random-session-secret
 ```
+
+Wrap the admin password hash in single quotes inside `.env` files.
+This prevents Docker Compose from treating the `$salt` and `$digest` segments as variable interpolation.
 
 Generate `LINKHARBOR_ADMIN_PASSWORD_HASH` with:
 
@@ -129,7 +132,7 @@ LINKHARBOR_WECHAT_APP_ID=
 LINKHARBOR_WECHAT_ENCODING_AES_KEY=
 LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS={"cookie":"foo=bar; baz=qux","user_agent":"Mozilla/5.0"}
 LINKHARBOR_ADMIN_USERNAME=admin
-LINKHARBOR_ADMIN_PASSWORD_HASH=pbkdf2_sha256$600000$replace-with-generated-salt$replace-with-generated-digest
+LINKHARBOR_ADMIN_PASSWORD_HASH='pbkdf2_sha256$600000$replace-with-generated-salt$replace-with-generated-digest'
 LINKHARBOR_ADMIN_SESSION_SECRET=replace-with-random-session-secret
 LINKHARBOR_SQLITE_PATH=data/linkharbor.db
 LINKHARBOR_ARCHIVE_ROOT=data/archive
@@ -145,6 +148,7 @@ Notes:
 - `LINKHARBOR_WECHAT_APP_ID` and `LINKHARBOR_WECHAT_ENCODING_AES_KEY` are optional for plaintext mode
 - set both of them when the WeChat callback uses compatibility mode or safe mode
 - `LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS` is optional and is only used when WeChat article fetches are blocked anonymously
+- wrap `LINKHARBOR_ADMIN_PASSWORD_HASH` in single quotes when storing it in `.env`
 - keep the admin surface local or intranet only unless you add additional network hardening
 - `TUNNEL_TOKEN` is optional if you run `cloudflared` on the host instead of in Docker
 

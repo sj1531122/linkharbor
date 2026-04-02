@@ -58,3 +58,14 @@ def test_deployment_docs_include_admin_management_variables():
     assert "LINKHARBOR_ADMIN_SESSION_SECRET=" in env_example
     assert "http://127.0.0.1:8000/admin/login" in readme
     assert "local or intranet only" in readme
+
+
+def test_deployment_docs_quote_admin_password_hash_for_dotenv_files():
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert (
+        "LINKHARBOR_ADMIN_PASSWORD_HASH='pbkdf2_sha256$600000$"
+        "replace-with-generated-salt$replace-with-generated-digest'"
+    ) in env_example
+    assert "Wrap the admin password hash in single quotes inside `.env` files." in readme
