@@ -47,3 +47,14 @@ def test_deployment_docs_include_docker_and_tunnel_variables():
     assert "https://wechat.yinyanbo.eu.org/wechat/callback" in readme
     assert "http://127.0.0.1:8000" in readme
     assert "Docker compose overrides these storage paths to `/data` inside the container." in readme
+
+
+def test_deployment_docs_include_admin_management_variables():
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "LINKHARBOR_ADMIN_USERNAME=" in env_example
+    assert "LINKHARBOR_ADMIN_PASSWORD_HASH=" in env_example
+    assert "LINKHARBOR_ADMIN_SESSION_SECRET=" in env_example
+    assert "http://127.0.0.1:8000/admin/login" in readme
+    assert "local or intranet only" in readme

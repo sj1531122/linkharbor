@@ -72,6 +72,42 @@ Local reader address:
 
 - `http://127.0.0.1:8000`
 
+### Admin management
+
+The admin surface is intended for local or intranet only use in version one.
+
+Add these variables to `.env`:
+
+```bash
+LINKHARBOR_ADMIN_USERNAME=admin
+LINKHARBOR_ADMIN_PASSWORD_HASH=pbkdf2_sha256$600000$replace-with-generated-salt$replace-with-generated-digest
+LINKHARBOR_ADMIN_SESSION_SECRET=replace-with-random-session-secret
+```
+
+Generate `LINKHARBOR_ADMIN_PASSWORD_HASH` with:
+
+```bash
+python - <<'PY'
+import base64
+import hashlib
+import secrets
+
+password = "replace-me".encode("utf-8")
+salt = secrets.token_bytes(16)
+digest = hashlib.pbkdf2_hmac("sha256", password, salt, 600000)
+print(
+    "pbkdf2_sha256$600000$"
+    + base64.urlsafe_b64encode(salt).decode().rstrip("=")
+    + "$"
+    + base64.urlsafe_b64encode(digest).decode().rstrip("=")
+)
+PY
+```
+
+Admin login URL:
+
+- `http://127.0.0.1:8000/admin/login`
+
 ## Docker deployment
 
 Default Docker deployment starts only the app and worker. `cloudflared` is optional and is not started unless you explicitly enable the `tunnel` profile.
@@ -92,6 +128,9 @@ LINKHARBOR_ALLOWED_SENDER_IDS=["sender-123"]
 LINKHARBOR_WECHAT_APP_ID=
 LINKHARBOR_WECHAT_ENCODING_AES_KEY=
 LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS={"cookie":"foo=bar; baz=qux","user_agent":"Mozilla/5.0"}
+LINKHARBOR_ADMIN_USERNAME=admin
+LINKHARBOR_ADMIN_PASSWORD_HASH=pbkdf2_sha256$600000$replace-with-generated-salt$replace-with-generated-digest
+LINKHARBOR_ADMIN_SESSION_SECRET=replace-with-random-session-secret
 LINKHARBOR_SQLITE_PATH=data/linkharbor.db
 LINKHARBOR_ARCHIVE_ROOT=data/archive
 LINKHARBOR_DATA_DIR=data
@@ -106,6 +145,7 @@ Notes:
 - `LINKHARBOR_WECHAT_APP_ID` and `LINKHARBOR_WECHAT_ENCODING_AES_KEY` are optional for plaintext mode
 - set both of them when the WeChat callback uses compatibility mode or safe mode
 - `LINKHARBOR_WECHAT_ARTICLE_CREDENTIALS` is optional and is only used when WeChat article fetches are blocked anonymously
+- keep the admin surface local or intranet only unless you add additional network hardening
 - `TUNNEL_TOKEN` is optional if you run `cloudflared` on the host instead of in Docker
 
 ### 2. Start app and worker
