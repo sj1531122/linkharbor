@@ -9,8 +9,8 @@
   <body>
     <div class="shell">
       <aside class="sidebar">
-        <a href="/">Archive</a>
-        <a href="/failed">Failed</a>
+        <a href="/" class="sidebar-link {{ 'is-active' if active_nav == 'archive' else '' }}">Archive</a>
+        <a href="/failed" class="sidebar-link {{ 'is-active' if active_nav == 'failed' else '' }}">Failed</a>
       </aside>
       <main class="content">
         {% block content %}{% endblock %}
