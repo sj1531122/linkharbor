@@ -1,0 +1,21 @@
+{% extends "admin_layout.html" %}
+
+{% block content %}
+<section>
+  <h1>Admin Sign In</h1>
+  {% if error %}
+  <p>{{ error }}</p>
+  {% endif %}
+  <form method="post" action="/admin/login">
+    <label>
+      Username
+      <input type="text" name="username" required>
+    </label>
+    <label>
+      Password
+      <input type="password" name="password" required>
+    </label>
+    <button type="submit">Sign in</button>
+  </form>
+</section>
+{% endblock %}

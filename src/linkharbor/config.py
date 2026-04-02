@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     media_telegram_bot_token: str | None = None
     media_telegram_chat_id: str | None = None
     worker_poll_interval_seconds: float = 5.0
+    admin_username: str | None = None
+    admin_password_hash: str | None = None
+    admin_session_secret: str = "change-me-admin-session-secret"
 
     @property
     def media_s3(self) -> MediaS3Settings:
