@@ -111,3 +111,23 @@ def test_settings_parse_media_storage_config(tmp_path: Path):
 
     assert settings.media_s3.enabled is True
     assert settings.media_telegram.chat_id == "-100123"
+
+
+def test_settings_parse_admin_credentials(tmp_path: Path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "LINKHARBOR_ADMIN_USERNAME=admin",
+                "LINKHARBOR_ADMIN_PASSWORD_HASH=pbkdf2_sha256$600000$c2FsdA$ZGlnaWVzdA",
+                "LINKHARBOR_ADMIN_SESSION_SECRET=dev-admin-secret",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    settings = Settings(_env_file=env_file)
+
+    assert settings.admin_username == "admin"
+    assert settings.admin_password_hash.startswith("pbkdf2_sha256$")
+    assert settings.admin_session_secret == "dev-admin-secret"

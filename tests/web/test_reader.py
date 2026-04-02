@@ -115,6 +115,13 @@ def test_archive_index_uses_editorial_card_class_names(test_client, seeded_entry
     assert 'class="story-card-status"' in response.text
 
 
+def test_archive_index_excludes_failed_entries_from_homepage(test_client, failed_capture):
+    response = test_client.get("/")
+
+    assert response.status_code == 200
+    assert f'href="/entries/{failed_capture.entry_id}"' not in response.text
+
+
 def test_failed_entry_can_be_requeued(test_client, failed_capture):
     response = test_client.post(
         f"/entries/{failed_capture.entry_id}/retry",
