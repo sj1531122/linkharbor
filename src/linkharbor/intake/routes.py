@@ -78,6 +78,7 @@ async def receive_wechat_callback(
         try:
             encrypted = extract_encrypted_payload(body)
         except WeChatCryptoError as exc:
+            logger.warning("rejected encrypted wechat callback during payload extraction: %s", exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         if not verify_encrypted_signature(
@@ -95,6 +96,7 @@ async def receive_wechat_callback(
                 app_id=app_id,
             )
         except WeChatCryptoError as exc:
+            logger.warning("rejected encrypted wechat callback during decrypt: %s", exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     elif not verify_signature(settings.wechat_token, timestamp, nonce, signature):
         raise HTTPException(status_code=403, detail="invalid signature")
@@ -102,7 +104,7 @@ async def receive_wechat_callback(
     try:
         parsed = parse_message(body)
     except MessageParseError as exc:
-        logger.warning("rejected invalid wechat callback payload")
+        logger.warning("rejected invalid wechat callback payload: %s", exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     with Session(get_engine(settings)) as session:
