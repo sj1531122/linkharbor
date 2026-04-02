@@ -1,11 +1,67 @@
 {% extends "admin_layout.html" %}
 
 {% block content %}
-<section>
-  <h1>Admin Entries</h1>
+<section class="admin-shell">
+  <header class="admin-header">
+    <div>
+      <h1>Admin Entries</h1>
+      <p>Manage archived content.</p>
+    </div>
+    <nav class="admin-scope-nav">
+      <a href="/admin/entries" class="{{ 'is-active' if scope == 'all' else '' }}">All</a>
+      <a href="/admin/entries?scope=homepage" class="{{ 'is-active' if scope == 'homepage' else '' }}">
+        Homepage Visible
+      </a>
+    </nav>
+  </header>
   <form method="post" action="/admin/logout">
     <button type="submit">Sign out</button>
   </form>
-  <p>{{ entries|length }} entries</p>
+  <form
+    method="post"
+    action="/admin/entries/delete"
+    onsubmit="return confirm('Permanently delete the selected entries?');"
+  >
+    <button type="submit">Delete selected</button>
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th>Select</th>
+          <th>ID</th>
+          <th>Title</th>
+          <th>Source</th>
+          <th>Status</th>
+          <th>Created</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in entries %}
+        <tr>
+          <td><input type="checkbox" name="entry_ids" value="{{ entry.entry_id }}"></td>
+          <td>{{ entry.entry_id }}</td>
+          <td>
+            <a href="/entries/{{ entry.entry_id }}">{{ entry.title }}</a>
+            <div>{{ entry.original_url }}</div>
+          </td>
+          <td>{{ entry.source_host }}</td>
+          <td>{{ entry.status }}</td>
+          <td>{{ entry.created_at }}</td>
+          <td>
+            <a href="/entries/{{ entry.entry_id }}">View</a>
+            <button
+              type="submit"
+              formaction="/admin/entries/{{ entry.entry_id }}/delete"
+              formmethod="post"
+              onclick="return confirm('Permanently delete this entry?');"
+            >
+              Delete
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </form>
 </section>
 {% endblock %}

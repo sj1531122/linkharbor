@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -16,6 +17,16 @@ class EntryPresentation:
     title: str
     source_host: str
     metadata: dict[str, Any]
+
+
+@dataclass(slots=True)
+class AdminEntryRow:
+    entry_id: int
+    title: str
+    original_url: str
+    source_host: str
+    status: str
+    created_at: datetime
 
 
 def load_entry_metadata(settings: Settings, entry_id: int) -> dict[str, Any]:
@@ -35,4 +46,16 @@ def build_entry_presentation(settings: Settings, entry: Entry) -> EntryPresentat
         title=str(metadata.get("title") or entry.original_url),
         source_host=urlsplit(entry.original_url).netloc or entry.original_url,
         metadata=metadata,
+    )
+
+
+def build_admin_entry_row(settings: Settings, entry: Entry) -> AdminEntryRow:
+    presentation = build_entry_presentation(settings, entry)
+    return AdminEntryRow(
+        entry_id=entry.id,
+        title=presentation.title,
+        original_url=entry.original_url,
+        source_host=presentation.source_host,
+        status=entry.status,
+        created_at=entry.created_at,
     )

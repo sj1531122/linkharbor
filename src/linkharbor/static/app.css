@@ -345,6 +345,48 @@ body {
   color: #7f3027;
 }
 
+.admin-shell {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px;
+}
+
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: end;
+  margin-bottom: 20px;
+}
+
+.admin-scope-nav {
+  display: flex;
+  gap: 12px;
+}
+
+.admin-scope-nav a {
+  color: var(--accent-deep);
+  font-weight: 700;
+}
+
+.admin-scope-nav .is-active {
+  text-decoration: underline;
+}
+
+.admin-table {
+  width: 100%;
+  margin-top: 20px;
+  border-collapse: collapse;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
 .snapshot-frame {
   width: 100%;
   min-height: 560px;
