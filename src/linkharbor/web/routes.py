@@ -1,7 +1,5 @@
-import json
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 from fastapi import APIRouter, HTTPException, Request
@@ -9,10 +7,12 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from linkharbor.archive.storage import find_archive_dir
 from linkharbor.config import Settings
 from linkharbor.db import get_engine
 from linkharbor.media.service import MediaService
 from linkharbor.models import Capture, Entry
+from linkharbor.web.presentation import HOMEPAGE_VISIBLE_STATUSES, build_entry_presentation, load_entry_metadata
 
 
 router = APIRouter()
@@ -35,29 +35,12 @@ class HomeEntryCard:
     source_host: str
     status: str
 
-
-def _find_archive_dir(archive_root: Path, entry_id: int) -> Path | None:
-    matches = list(archive_root.glob(f"*/*/{entry_id}"))
-    return matches[0] if matches else None
-
-
-def _load_entry_metadata(archive_root: Path, entry_id: int) -> dict:
-    archive_dir = _find_archive_dir(archive_root, entry_id)
-    if archive_dir is None:
-        return {}
-
-    metadata_path = archive_dir / "meta.json"
-    if not metadata_path.exists():
-        return {}
-    return json.loads(metadata_path.read_text(encoding="utf-8"))
-
-
 def _load_archive_text(
     archive_root: Path,
     entry_id: int,
     filename: str,
 ) -> str:
-    archive_dir = _find_archive_dir(archive_root, entry_id)
+    archive_dir = find_archive_dir(archive_root, entry_id)
     if archive_dir is None:
         return ""
     target = archive_dir / filename
@@ -239,10 +222,11 @@ def _extract_home_cover_url(readable_html: str, *, entry_id: int) -> str | None:
 
 
 def _build_home_entry_card(settings: Settings, entry: Entry) -> HomeEntryCard:
-    metadata = _load_entry_metadata(settings.archive_root, entry.id)
+    presentation = build_entry_presentation(settings, entry)
+    metadata = presentation.metadata
     readable_path = str(metadata.get("readable_path") or "readable.html")
     readable_html = _load_archive_text(settings.archive_root, entry.id, readable_path)
-    title = metadata.get("title") or _extract_home_title(readable_html) or entry.original_url
+    title = presentation.title or _extract_home_title(readable_html) or entry.original_url
 
     return HomeEntryCard(
         entry_id=entry.id,
@@ -250,7 +234,7 @@ def _build_home_entry_card(settings: Settings, entry: Entry) -> HomeEntryCard:
         title=title,
         summary=_extract_home_summary(readable_html),
         cover_url=_extract_home_cover_url(readable_html, entry_id=entry.id),
-        source_host=urlsplit(entry.original_url).netloc or entry.original_url,
+        source_host=presentation.source_host,
         status=entry.status,
     )
 
@@ -301,11 +285,16 @@ def archive_index(request: Request) -> HTMLResponse:
     query = request.query_params.get("q", "").strip()
     source = request.query_params.get("source", "").strip()
     with Session(get_engine(settings)) as session:
-        entries = session.query(Entry).order_by(Entry.id.desc()).all()
+        entries = (
+            session.query(Entry)
+            .filter(Entry.status.in_(HOMEPAGE_VISIBLE_STATUSES))
+            .order_by(Entry.id.desc())
+            .all()
+        )
 
     filtered_entries: list[Entry] = []
     for entry in entries:
-        metadata = _load_entry_metadata(settings.archive_root, entry.id)
+        metadata = load_entry_metadata(settings, entry.id)
         if _entry_matches(entry, metadata, query, source):
             filtered_entries.append(entry)
 
@@ -337,7 +326,7 @@ def failed_entries(request: Request) -> HTMLResponse:
 
     filtered_entries: list[Entry] = []
     for entry in entries:
-        metadata = _load_entry_metadata(settings.archive_root, entry.id)
+        metadata = load_entry_metadata(settings, entry.id)
         if _entry_matches(entry, metadata, query, source):
             filtered_entries.append(entry)
 
@@ -361,7 +350,7 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
     with Session(get_engine(settings)) as session:
         entry = session.get(Entry, entry_id)
 
-    archive_dir = _find_archive_dir(settings.archive_root, entry_id)
+    archive_dir = find_archive_dir(settings.archive_root, entry_id)
     readable_html = ""
     snapshot_srcdoc = ""
     markdown_text = ""
@@ -381,7 +370,7 @@ def entry_detail(request: Request, entry_id: int) -> HTMLResponse:
             markdown_text = markdown_path.read_text(encoding="utf-8")
         if metadata_path.exists():
             metadata_text = metadata_path.read_text(encoding="utf-8")
-            metadata = json.loads(metadata_text)
+            metadata = load_entry_metadata(settings, entry_id)
             display_title = metadata.get("title") or display_title
             snapshot_path = metadata.get("snapshot_path")
             if snapshot_path and (archive_dir / snapshot_path).exists():
@@ -416,7 +405,7 @@ def archive_asset(request: Request, entry_id: int, asset_path: str) -> FileRespo
             if resolved_asset.redirect_url is not None:
                 return RedirectResponse(url=resolved_asset.redirect_url)
 
-    archive_dir = _find_archive_dir(settings.archive_root, entry_id)
+    archive_dir = find_archive_dir(settings.archive_root, entry_id)
     if archive_dir is None:
         raise HTTPException(status_code=404, detail="archive not found")
 

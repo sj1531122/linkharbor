@@ -3,6 +3,11 @@ from pathlib import Path
 from typing import Any
 
 
+def find_archive_dir(archive_root: Path, entry_id: int) -> Path | None:
+    matches = sorted(archive_root.glob(f"*/*/{entry_id}"))
+    return matches[-1] if matches else None
+
+
 def ensure_archive_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
