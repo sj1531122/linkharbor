@@ -115,6 +115,8 @@ Admin login URL:
 
 Default Docker deployment starts only the app and worker. `cloudflared` is optional and is not started unless you explicitly enable the `tunnel` profile.
 
+For the maintained end-to-end deployment runbook, see `docs/deployment.md`.
+
 Deployment shape:
 
 - local reader on `http://127.0.0.1:8000`
